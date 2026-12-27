@@ -195,6 +195,46 @@ class DetectionTests(unittest.TestCase):
         os.environ["ZEROTIER_GUI_THEME"] = "escuro"
         self.assertTrue(theme.detect_dark())
 
+    def test_gsettings_env_drops_pyinstaller_library_path(self) -> None:
+        from unittest.mock import Mock
+
+        with patch.dict(
+            os.environ,
+            {"LD_LIBRARY_PATH": "/tmp/bundle/libs"},
+            clear=False,
+        ):
+            os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+            env = theme._system_tool_env()
+            self.assertNotIn("LD_LIBRARY_PATH", env)
+
+            captured: dict[str, object] = {}
+
+            def fake_run(argv, **kwargs):
+                captured["argv"] = argv
+                captured["env"] = kwargs["env"]
+                result = Mock(returncode=0, stdout="'prefer-dark'\n")
+                return result
+
+            with patch.object(theme.subprocess, "run", side_effect=fake_run):
+                self.assertEqual(
+                    theme._run_gsettings(
+                        "org.gnome.desktop.interface", "color-scheme"
+                    ),
+                    "prefer-dark",
+                )
+            self.assertNotIn("LD_LIBRARY_PATH", captured["env"])
+
+        with patch.dict(
+            os.environ,
+            {
+                "LD_LIBRARY_PATH": "/tmp/bundle/libs",
+                "LD_LIBRARY_PATH_ORIG": "/opt/original/libs",
+            },
+            clear=False,
+        ):
+            env = theme._system_tool_env()
+            self.assertEqual(env.get("LD_LIBRARY_PATH"), "/opt/original/libs")
+
     def test_dark_stylesheet_uses_dark_palette(self) -> None:
         dark_qss = theme.build_stylesheet(theme.DARK, "Open Sans", "DejaVu Sans Mono")
         light_qss = theme.build_stylesheet(theme.LIGHT, "Open Sans", "DejaVu Sans Mono")

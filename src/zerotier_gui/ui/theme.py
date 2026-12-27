@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from string import Template
@@ -466,6 +467,28 @@ def _qt_palette_is_dark() -> bool:
         return False
 
 
+def _system_tool_env() -> dict[str, str]:
+    """Ambiente para ferramentas do sistema, sem as bibliotecas do PyInstaller.
+
+    O bootloader do PyInstaller aponta ``LD_LIBRARY_PATH`` para o bundle do
+    AppImage. Executáveis do sistema (como ``gsettings``) passariam a carregar
+    bibliotecas antigas do bundle em vez das do sistema — em outra distro isso
+    pode fazê-los falhar ou retornar valores errados. Restaura-se o valor
+    original quando disponível.
+    """
+
+    env = os.environ.copy()
+    original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+    if original:
+        env["LD_LIBRARY_PATH"] = original
+    else:
+        env.pop("LD_LIBRARY_PATH", None)
+    if getattr(sys, "frozen", False):
+        env.pop("PYTHONHOME", None)
+        env.pop("PYTHONPATH", None)
+    return env
+
+
 def _run_gsettings(schema: str, key: str) -> str | None:
     executable = shutil.which("gsettings")
     if executable is None:
@@ -477,6 +500,7 @@ def _run_gsettings(schema: str, key: str) -> str | None:
             text=True,
             timeout=0.6,
             check=False,
+            env=_system_tool_env(),
         )
     except (OSError, subprocess.SubprocessError):
         return None
