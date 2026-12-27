@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>zerotier-gui.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>ZeroTier</name>
+  <summary>Controle simples de redes ZeroTier</summary>
+  <description>
+    <p>
+      Interface gráfica leve para controlar o serviço do ZeroTier One no Linux.
+      Permite detectar e iniciar o serviço, conectar-se a uma rede pelo ID,
+      listar as redes conectadas com seus status e endereços IP e desconectar
+      redes existentes.
+    </p>
+  </description>
+  <launchable type="desktop-id">zerotier-gui.desktop</launchable>
+  <provides>
+    <binary>zerotier-gui</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-27"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

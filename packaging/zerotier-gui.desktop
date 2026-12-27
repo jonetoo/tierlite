@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ZeroTier
+Comment=Controle simples de redes ZeroTier
+Comment[pt_BR]=Controle simples de redes ZeroTier
+Exec=zerotier-gui
+Icon=zerotier-gui
+Terminal=false
+Categories=Network;System;
+Keywords=zerotier;vpn;network;rede;
+StartupNotify=true
+StartupWMClass=zerotier-gui
