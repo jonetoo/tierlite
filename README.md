@@ -6,6 +6,13 @@ Com o ZeroTier GUI, você pode iniciar o serviço do ZeroTier, conectar-se a uma
 
 [![Release](https://img.shields.io/github/v/release/jonetoo/zerotier-gui)](https://github.com/jonetoo/zerotier-gui/releases/latest)
 
+<p align="center">
+  <img src="image/light.png"
+       alt="Tema claro" width="48%">
+  <img src="image/dark.png"
+       alt="Tema escuro" width="48%">
+</p>
+
 ## Requisitos
 
 Para utilizar o aplicativo, você precisa de:
