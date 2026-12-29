@@ -6,6 +6,22 @@ With ZeroTier GUI you can start the ZeroTier service, join a network by its ID, 
 
 [![Release](https://img.shields.io/github/v/release/jonetoo/zerotier-gui)](https://github.com/jonetoo/zerotier-gui/releases/latest)
 
+## Images
+
+<details>
+<summary><strong>Light theme</strong></summary>
+
+![light theme](image/light.png)
+
+</details>
+
+<details>
+<summary><strong>Dark theme</strong></summary>
+
+![dark theme](image/dark.png)
+
+</details>
+
 ## Requirements
 
 To run the application you need:
@@ -16,7 +32,7 @@ To run the application you need:
 - `sudo` for operations that require administrator privileges.
 - FUSE (`libfuse2` or `fuse2`) to run the AppImage normally.
 
-> **Important:** the AppImage contains only the graphical interface. ZeroTier One (`zerotier-cli` and the `zerotier-one` service) is not bundled and must be installed separately.
+> **Important:** the AppImage contains only the graphical interface. ZeroTier One is not bundled and must be installed separately.
 
 ## Download
 
@@ -62,7 +78,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 ./zerotier-gui-x86_64.AppImage
 3. Enter the network ID you want to join (16 hexadecimal characters, for example `8056c2e21c000001`).
 4. Click **Connect**. The network will appear in the list below and will also be saved under **Saved servers**, inside the **Connected networks** card.
 5. To reconnect later, click **Connect** next to the saved server. If it is already active, it is shown as connected instead.
-6. To remove a saved server from the list, click **Remove** and then confirm when the button changes to **Confirm removal?**. The confirmation expires after a few seconds and is cancelled if you click elsewhere, refresh the list or change the language.
+6. To remove a saved server from the list, click **Remove** and then confirm when the button changes to **Confirm removal?**.
 7. To leave a network, click **Disconnect** and confirm.
 
 Removing a saved server only removes it from the saved list; it does **not** disconnect the network if it is currently active. Use **Disconnect** on the connected network for that.
@@ -153,6 +169,13 @@ Some ZeroTier operations (starting the service, joining, leaving and listing net
 ## Contributing
 
 Development, tests and release/build instructions are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Support this project
+
+If you find this project useful, consider supporting its development.
+
+Bitcoin: bc1qkwcjtehpxcemyxctvqw39s3nt9eww20pkersqp
+Pix: f998f89a-435d-4b40-a4b8-a90acd36a0b3
 
 ## License
 
