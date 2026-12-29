@@ -174,8 +174,8 @@ Development, tests and release/build instructions are in [`CONTRIBUTING.md`](CON
 
 If you find this project useful, consider supporting its development.
 
-Bitcoin: bc1qkwcjtehpxcemyxctvqw39s3nt9eww20pkersqp
-Pix: f998f89a-435d-4b40-a4b8-a90acd36a0b3
+**Bitcoin**: bc1qkwcjtehpxcemyxctvqw39s3nt9eww20pkersqp
+**Pix**: f998f89a-435d-4b40-a4b8-a90acd36a0b3
 
 ## License
 
