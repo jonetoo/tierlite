@@ -61,7 +61,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body: |
+            - Add multilingual support: Portuguese (Brazil), English and Spanish
+            - Add saved servers list
           files: |
             dist/zerotier-gui-x86_64.AppImage
             dist/zerotier-gui-x86_64.AppImage.sha256
