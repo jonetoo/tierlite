@@ -170,13 +170,13 @@ Some ZeroTier operations (starting the service, joining, leaving and listing net
 
 Development, tests and release/build instructions are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-## Support this project
-
-If you find this project useful, consider supporting its development.
-
-**Bitcoin**: bc1qkwcjtehpxcemyxctvqw39s3nt9eww20pkersqp
-**Pix**: f998f89a-435d-4b40-a4b8-a90acd36a0b3
-
 ## License
 
 This project is distributed under the **MIT** license. See [`LICENSE`](LICENSE) for the full terms.
+
+# Support this project
+
+If you find this project useful, consider supporting its development.
+
+- **Bitcoin**: bc1qkwcjtehpxcemyxctvqw39s3nt9eww20pkersqp
+- **Pix**: f998f89a-435d-4b40-a4b8-a90acd36a0b3
