@@ -23,7 +23,8 @@ os.environ.setdefault("ZEROTIER_GUI_THEME", "light")
 os.environ["ZEROTIER_GUI_LANG"] = "pt_BR"
 
 try:
-    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtCore import QEventLoop, QTimer, Qt
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
     HAS_QT = True
@@ -32,6 +33,7 @@ except ImportError:  # pragma: no cover - ambiente sem PySide6
 
 if HAS_QT:
     from zerotier_gui.app import create_application
+    from zerotier_gui.core.servers import SavedServer, save_servers
     from zerotier_gui.core.zerotier import ServiceState, Tools
     from zerotier_gui.ui.askpass import AskpassDialog
     from zerotier_gui.ui.main_window import MainWindow
@@ -189,8 +191,10 @@ class UIFlowTests(unittest.TestCase):
 
         self._old_state = os.environ.get("FAKE_ZT_STATE")
         self._old_sudo_password = os.environ.get("FAKE_SUDO_PASSWORD")
+        self._old_xdg = os.environ.get("XDG_CONFIG_HOME")
         os.environ["FAKE_ZT_STATE"] = str(state_dir)
         os.environ.pop("FAKE_SUDO_PASSWORD", None)
+        os.environ["XDG_CONFIG_HOME"] = str(base / "config")
         self.addCleanup(self._restore_env)
         self.state_dir = state_dir
 
@@ -200,6 +204,7 @@ class UIFlowTests(unittest.TestCase):
             pgrep=None,
             sudo=str(sudo),
         )
+        self._tools = tools
         self.win = MainWindow(tools=tools)
         self.win._status_timer.setInterval(120)
         self.win._refresh_timer.setInterval(150)
@@ -210,6 +215,7 @@ class UIFlowTests(unittest.TestCase):
         for key, old in (
             ("FAKE_ZT_STATE", self._old_state),
             ("FAKE_SUDO_PASSWORD", self._old_sudo_password),
+            ("XDG_CONFIG_HOME", self._old_xdg),
         ):
             if old is None:
                 os.environ.pop(key, None)
@@ -255,6 +261,33 @@ class UIFlowTests(unittest.TestCase):
         self.assertTrue(
             self._wait_until(lambda: self._idle_running() and self.win._networks_loaded)
         )
+
+    def _join_via_input(self, network_id: str) -> None:
+        self.win.network_input.setText(network_id)
+        self.win.connect_button.click()
+        self.assertTrue(
+            self._wait_until(
+                lambda: self.win._networks_loaded
+                and any(n.id == network_id for n in self.win._networks)
+                and not self.win._op_in_progress
+                and not self.win._joining
+            )
+        )
+
+    def _saved_servers_path(self) -> Path:
+        return Path(os.environ["XDG_CONFIG_HOME"]) / "zerotier-gui" / "servers.json"
+
+    def _stored_saved_servers(self) -> list[dict[str, str]]:
+        path = self._saved_servers_path()
+        if not path.exists():
+            return []
+        return json.loads(path.read_text(encoding="utf-8"))["servers"]
+
+    def _saved_titles(self) -> list[str]:
+        return [
+            label.text()
+            for label in self.win.findChildren(QLabel, "savedTitle")
+        ]
 
     def _schedule_modal_click(self, text: str) -> None:
         timer = QTimer(self.win)
@@ -708,6 +741,337 @@ class UIFlowTests(unittest.TestCase):
         self.win._language_auto_action.trigger()
         self.assertEqual(self.win.language_button.text(), "PT ▾")
         self.assertEqual(self.win.service_pill.text(), "Serviço ativo")
+
+    def test_manual_join_saves_server_and_saved_connect_reorders(self) -> None:
+        self._start_service()
+        network_a = "8056c2e21c000001"
+        network_b = "a1b2c3d4e5f60002"
+
+        # Um join que falha não entra na lista de salvos.
+        self.win.network_input.setText("deadbeefdeadbeef")
+        self.win.connect_button.click()
+        self.assertTrue(
+            self._wait_until(
+                lambda: self.win.join_error.isVisible()
+                and not self.win._op_in_progress
+                and not self.win._joining
+            )
+        )
+        self.assertEqual(self.win._saved_servers, [])
+        self.assertFalse(self._saved_servers_path().exists())
+        self.assertFalse(self._saved_titles())
+
+        # Join manual bem-sucedido salva a rede e depois atualiza o nome.
+        self._join_via_input(network_a)
+        self.assertTrue(
+            self._wait_until(
+                lambda: len(self.win._saved_servers) == 1
+                and self.win._saved_servers[0].id == network_a
+                and self.win._saved_servers[0].name == "Rede 8056"
+            )
+        )
+        saved_path = self._saved_servers_path()
+        self.assertTrue(saved_path.is_file())
+        self.assertEqual(stat.S_IMODE(saved_path.stat().st_mode), 0o600)
+        self.assertEqual(
+            [entry["id"] for entry in self._stored_saved_servers()], [network_a]
+        )
+        self.assertEqual(self._saved_titles(), ["Servidores salvos"])
+        self.assertEqual(
+            [
+                label.text()
+                for label in self.win.findChildren(QLabel, "savedServerName")
+            ],
+            ["Rede 8056"],
+        )
+        self.assertEqual(
+            [
+                label.text()
+                for label in self.win.findChildren(QLabel, "savedStatusBadge")
+            ],
+            ["● Conectado"],
+        )
+        self.assertNotIn(network_a, self.win._saved_connect_buttons)
+
+        # Desconectar não remove dos servidores salvos; o botão Conectar aparece.
+        network = next(n for n in self.win._networks if n.id == network_a)
+        self._schedule_modal_click("Desconectar")
+        self.win._on_leave_clicked(network)
+        self.assertTrue(
+            self._wait_until(
+                lambda: self.win._networks_loaded
+                and not any(n.id == network_a for n in self.win._networks)
+                and not self.win._op_in_progress
+            )
+        )
+        self.assertEqual([server.id for server in self.win._saved_servers], [network_a])
+        self.assertIn(network_a, self.win._saved_connect_buttons)
+        self.assertTrue(self.win._saved_connect_buttons[network_a].isEnabled())
+        self.assertEqual(
+            self.win.findChildren(QLabel, "savedStatusBadge"), []
+        )
+
+        # Conectar outra rede manualmente coloca a mais recente no topo.
+        self._join_via_input(network_b)
+        self.assertTrue(
+            self._wait_until(
+                lambda: [server.id for server in self.win._saved_servers]
+                == [network_b, network_a]
+                and self.win._saved_servers[0].name == "Rede a1b2"
+            )
+        )
+        self.assertEqual(
+            [entry["id"] for entry in self._stored_saved_servers()],
+            [network_b, network_a],
+        )
+        self.assertEqual(
+            [entry["name"] for entry in self._stored_saved_servers()],
+            ["Rede a1b2", "Rede 8056"],
+        )
+
+        # Reconectar pela lista de salvos reaproveita o join e move para o topo.
+        self.win._saved_connect_buttons[network_a].click()
+        self.assertTrue(
+            self._wait_until(
+                lambda: self.win._networks_loaded
+                and {n.id for n in self.win._networks} == {network_a, network_b}
+                and [server.id for server in self.win._saved_servers]
+                == [network_a, network_b]
+                and not self.win._op_in_progress
+                and not self.win._joining
+            )
+        )
+        self.assertEqual(
+            [entry["id"] for entry in self._stored_saved_servers()],
+            [network_a, network_b],
+        )
+        self.assertEqual(len(self.win.findChildren(QLabel, "savedStatusBadge")), 2)
+        self.assertEqual(len(self.win._saved_connect_buttons), 0)
+
+    def test_existing_connected_networks_are_not_imported(self) -> None:
+        existing = "1122334455667788"
+        (self.state_dir / "networks.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "nwid": existing,
+                        "name": "Já conectada",
+                        "status": "OK",
+                        "type": "PRIVATE",
+                        "assignedAddresses": ["10.0.0.2/24"],
+                    }
+                ]
+            ),
+            encoding="utf-8",
+        )
+        self._start_service()
+        self.assertTrue(
+            self._wait_until(
+                lambda: any(n.id == existing for n in self.win._networks)
+            )
+        )
+        self.assertEqual(self.win._saved_servers, [])
+        self.assertFalse(self._saved_servers_path().exists())
+        self.assertFalse(self._saved_titles())
+
+        self._join_via_input("a1b2c3d4e5f60002")
+        self.assertTrue(
+            self._wait_until(
+                lambda: len(self.win._saved_servers) == 1
+                and self.win._saved_servers[0].id == "a1b2c3d4e5f60002"
+            )
+        )
+        self.assertEqual(
+            [entry["id"] for entry in self._stored_saved_servers()],
+            ["a1b2c3d4e5f60002"],
+        )
+
+    def test_saved_server_removal_two_steps_timeout_outside_and_no_disconnect(
+        self,
+    ) -> None:
+        self._start_service()
+        network_id = "8056c2e21c000001"
+        self._join_via_input(network_id)
+        self.assertTrue(
+            self._wait_until(
+                lambda: len(self.win._saved_servers) == 1
+                and self.win._saved_servers[0].name == "Rede 8056"
+            )
+        )
+        remove_button = self.win._saved_remove_buttons[network_id]
+        self.assertEqual(remove_button.text(), "Remover")
+        self.assertFalse(bool(remove_button.property("armed")))
+
+        # Primeiro clique apenas arma a confirmação.
+        remove_button.click()
+        self.assertEqual(self.win._armed_remove_id, network_id)
+        self.assertEqual(remove_button.text(), "Confirmar remoção?")
+        self.assertTrue(bool(remove_button.property("armed")))
+        self.assertTrue(self.win._remove_confirm_timer.isActive())
+        self.assertEqual(len(self.win._saved_servers), 1)
+        self.assertEqual(
+            [entry["id"] for entry in self._stored_saved_servers()], [network_id]
+        )
+
+        # O tempo esgotando cancela a confirmação.
+        self.win._remove_confirm_timer.timeout.emit()
+        self.app.processEvents()
+        self.assertIsNone(self.win._armed_remove_id)
+        self.assertEqual(remove_button.text(), "Remover")
+        self.assertFalse(bool(remove_button.property("armed")))
+        self.assertFalse(self.win._remove_confirm_timer.isActive())
+        self.assertEqual(len(self.win._saved_servers), 1)
+
+        # Clicar fora também cancela.
+        remove_button.click()
+        self.assertEqual(self.win._armed_remove_id, network_id)
+        QTest.mouseClick(self.win.network_input, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertIsNone(self.win._armed_remove_id)
+        self.assertEqual(remove_button.text(), "Remover")
+        self.assertEqual(len(self.win._saved_servers), 1)
+
+        # Dois cliques removem apenas dos salvos, sem desconectar a rede ativa.
+        remove_button.click()
+        self.assertEqual(len(self.win._saved_servers), 1)
+        remove_button.click()
+        self.app.processEvents()
+        self.assertEqual(self.win._saved_servers, [])
+        self.assertEqual(self._stored_saved_servers(), [])
+        self.assertEqual(len(self.win._disconnect_buttons), 1)
+        self.assertEqual(self.win._disconnect_buttons[0].text(), "Desconectar")
+        self.assertTrue(any(n.id == network_id for n in self.win._networks))
+        self.assertFalse(self._saved_titles())
+
+        # Atualizar a lista não reimporta a rede removida.
+        self.win.refresh_button.click()
+        self.assertTrue(
+            self._wait_until(
+                lambda: not self.win._op_in_progress
+                and not self.win._loading_networks
+            )
+        )
+        self.assertEqual(self.win._saved_servers, [])
+        self.assertEqual(self._stored_saved_servers(), [])
+        self.assertTrue(any(n.id == network_id for n in self.win._networks))
+
+    def test_saved_server_loads_on_startup_and_is_removable_when_stopped(
+        self,
+    ) -> None:
+        network_id = "8056c2e21c000001"
+        self.assertTrue(
+            save_servers(
+                [
+                    SavedServer(
+                        id=network_id,
+                        name="Rede Salva",
+                        last_used="2026-12-29T12:00:00.000000Z",
+                    )
+                ],
+                self._saved_servers_path(),
+            )
+        )
+        self.win.close()
+        self.app.processEvents()
+        self.win = MainWindow(tools=self._tools)
+        self.win._status_timer.setInterval(120)
+        self.win._refresh_timer.setInterval(150)
+        self.win.show()
+        self.assertTrue(
+            self._wait_until(
+                lambda: self.win._service_state is ServiceState.STOPPED
+                and not self.win._initializing
+            )
+        )
+        self.assertEqual([server.id for server in self.win._saved_servers], [network_id])
+        self.assertEqual([server.name for server in self.win._saved_servers], ["Rede Salva"])
+        self.assertEqual(self._saved_titles(), ["Servidores salvos"])
+        self.assertEqual(
+            [
+                label.text()
+                for label in self.win.findChildren(QLabel, "savedServerName")
+            ],
+            ["Rede Salva"],
+        )
+        self.assertEqual(self.win.findChildren(QLabel, "savedStatusBadge"), [])
+        connect_button = self.win._saved_connect_buttons[network_id]
+        self.assertFalse(connect_button.isEnabled())
+        remove_button = self.win._saved_remove_buttons[network_id]
+        self.assertTrue(remove_button.isEnabled())
+
+        remove_button.click()
+        self.assertEqual(self.win._armed_remove_id, network_id)
+        self.assertEqual(remove_button.text(), "Confirmar remoção?")
+        remove_button.click()
+        self.app.processEvents()
+        self.assertEqual(self.win._saved_servers, [])
+        self.assertEqual(self._stored_saved_servers(), [])
+        self.assertFalse(self._saved_titles())
+        self.assertTrue(self.win.banner.isVisible())
+
+    def test_saved_server_texts_switch_live_and_cancel_armed_removal(self) -> None:
+        self._start_service()
+        network_id = "8056c2e21c000001"
+        unnamed_id = "bbbbbbbbbbbbbbbb"
+        self._join_via_input(network_id)
+        self.assertTrue(
+            self._wait_until(
+                lambda: len(self.win._saved_servers) == 1
+                and self.win._saved_servers[0].name == "Rede 8056"
+            )
+        )
+        self.win._saved_remove_buttons[network_id].click()
+        self.assertEqual(self.win._armed_remove_id, network_id)
+
+        self.win._language_actions["en"].trigger()
+        self.app.processEvents()
+        self.assertIsNone(self.win._armed_remove_id)
+        self.assertEqual(self._saved_titles(), ["Saved servers"])
+        remove_en = self.win._saved_remove_buttons[network_id]
+        self.assertEqual(remove_en.text(), "Remove")
+        self.assertEqual(
+            remove_en.toolTip(),
+            "Remove from saved servers (does not disconnect the network)",
+        )
+        self.assertEqual(len(self.win._saved_servers), 1)
+
+        self.win._saved_servers = [SavedServer(id=unnamed_id, name="")]
+        self.win._refresh_service_ui()
+        self.assertEqual(
+            [
+                label.text()
+                for label in self.win.findChildren(QLabel, "savedServerName")
+            ],
+            ["Saved server"],
+        )
+
+        self.win._language_actions["es"].trigger()
+        self.app.processEvents()
+        self.assertEqual(self._saved_titles(), ["Servidores guardados"])
+        remove_es = self.win._saved_remove_buttons[unnamed_id]
+        self.assertEqual(remove_es.text(), "Eliminar")
+        self.assertEqual(
+            [
+                label.text()
+                for label in self.win.findChildren(QLabel, "savedServerName")
+            ],
+            ["Servidor guardado"],
+        )
+        remove_es.click()
+        self.assertEqual(remove_es.text(), "¿Confirmar eliminación?")
+
+        self.win._language_actions["pt_BR"].trigger()
+        self.app.processEvents()
+        self.assertIsNone(self.win._armed_remove_id)
+        self.assertEqual(self._saved_titles(), ["Servidores salvos"])
+        self.assertEqual(self.win._saved_remove_buttons[unnamed_id].text(), "Remover")
+        self.assertEqual(
+            [
+                label.text()
+                for label in self.win.findChildren(QLabel, "savedServerName")
+            ],
+            ["Servidor salvo"],
+        )
 
 
 if __name__ == "__main__":

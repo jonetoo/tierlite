@@ -22,6 +22,7 @@ This document covers development, tests, build, release and implementation detai
 │   │   ├── zerotier.py                 # commands, parsing and failure classification
 │   │   ├── i18n.py                     # pt_BR/en/es catalogs, detection and formatting
 │   │   ├── preferences.py              # theme/language settings in settings.ini
+│   │   ├── servers.py                  # saved ZeroTier servers in servers.json
 │   │   ├── askpass.py                  # SUDO_ASKPASS wrapper and cleanup
 │   │   ├── askpass_server.py           # local socket server for password dialog
 │   │   └── askpass_client.py           # socket client (--askpass process)
@@ -72,6 +73,19 @@ To add a new language:
 3. Add any aliases to `_LANGUAGE_ALIASES`.
 4. Extend `tests/test_i18n.py` expectations for the new catalog and detection.
 
+## Saved servers
+
+Networks joined manually through the application are saved in `~/.config/zerotier-gui/servers.json` (respecting `XDG_CONFIG_HOME`):
+
+- Each entry stores the normalized 16-character network ID, the last known name and an ISO 8601 UTC `last_used` timestamp; no password or `sudo` data is stored.
+- Writes are atomic (temporary file in the same directory + `os.replace`) and the file is written with mode `0600`.
+- The list is ordered from most recently used to oldest and deduplicated by network ID. Invalid entries and corrupted files are ignored on load.
+- Only a successful manual join (from the network ID field or from a saved server row) adds or moves an entry to the top. Failed joins and pre-existing connected networks are not saved.
+- Names are refreshed from `listnetworks` results without changing the saved order.
+- Removal is local: it never runs `leave`/disconnect. The UI uses an inline two-step confirmation (button changes to a red confirmation state for about 4 seconds). Timeout, an outside mouse click, Escape, list re-rendering/refresh and language changes cancel the armed state.
+- Saved servers are rendered inside the **Connected networks** card, below a divider and the saved-servers heading, and remain available while the service is stopped (connect disabled, remove enabled).
+- New UI strings live in the three catalogs under the `saved.*` keys; styles are in `ui/theme.py` (`savedServerRow`, `savedTitle`, `savedStatusBadge`, `savedRemoveButton`, `savedDivider`).
+
 ## Theme
 
 Theme selection is saved in the same settings file. In **System** mode the detection layers, in order, are:
@@ -92,7 +106,8 @@ The test suite runs offscreen and uses simulated `systemctl`, `zerotier-cli` and
 
 - `test_core.py`: command construction, `listnetworks` parsing (JSON/text), failure classification (authentication, permission, service, network not found, etc.) and localized core messages.
 - `test_askpass.py`: `SUDO_ASKPASS` wrapper, permissions, language export, stale-file cleanup and socket protocol (password, cancellation, disconnected client, window close).
-- `test_ui_flow.py`: full offscreen UI flow with fake tools (stopped service → start → connect → auto-refresh → disconnect), modal password dialog over the local socket (wrong password, cancel, correct password), theme button cycle with persistence, system-theme automatic updates, and live language switching with persistence.
+- `test_ui_flow.py`: full offscreen UI flow with fake tools (stopped service → start → connect → auto-refresh → disconnect), modal password dialog over the local socket (wrong password, cancel, correct password), theme button cycle with persistence, system-theme automatic updates, and live language switching with persistence; saved servers saving/reordering, manual-only import, two-step removal (timeout, outside click, no disconnect, no re-import on refresh), startup loading and removal while stopped, and live translated labels.
+- `test_servers.py`: saved-server path, atomic/private persistence, corrupt-file tolerance, ordering/deduplication, remembering/renaming/forgetting without mutating other entries.
 - `test_theme.py`: preference read/write, detection priority (Qt → `gsettings` → GTK → file → palette), `gsettings` environment sanitization and light/dark stylesheet application.
 - `test_i18n.py`: catalog completeness/placeholders, locale parsing and detection priority, preferences preserving theme and language, live `LocalizedText` rendering, core labels/exceptions and password dialog texts.
 

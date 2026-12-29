@@ -156,6 +156,15 @@ QLabel#networkName {
     font-size: 14px;
     font-weight: 600;
 }
+QLabel#savedServerName {
+    font-size: 13px;
+    font-weight: 600;
+}
+QLabel#savedTitle {
+    color: $muted;
+    font-size: 12px;
+    font-weight: 700;
+}
 QLabel#networkId {
     color: $muted;
     font-family: "$mono_font_family";
@@ -186,6 +195,14 @@ QLabel#statusBadge[tone="error"] {
 QLabel#statusBadge[tone="neutral"] {
     color: $neutral;
     background-color: $neutral_bg;
+}
+QLabel#savedStatusBadge {
+    border-radius: 10px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: $success;
+    background-color: $success_bg;
 }
 QLabel#servicePill {
     border-radius: 12px;
@@ -221,6 +238,19 @@ QFrame#networkRow {
 }
 QFrame#networkRow:hover {
     border-color: $border_strong;
+}
+QFrame#savedServerRow {
+    background-color: $surface_alt;
+    border: 1px solid $border;
+    border-radius: 9px;
+}
+QFrame#savedServerRow:hover {
+    border-color: $border_strong;
+}
+QFrame#savedDivider {
+    background-color: $border;
+    border: none;
+    max-height: 1px;
 }
 QFrame#placeholder {
     background-color: $surface_alt;
@@ -349,6 +379,32 @@ QPushButton#dangerButton:disabled {
     background-color: $disabled_bg;
     color: $disabled_text;
     border: 1px solid $border;
+}
+QPushButton#savedRemoveButton {
+    background-color: transparent;
+    color: $muted;
+    border: 1px solid $border;
+    padding: 6px 10px;
+    font-size: 12px;
+}
+QPushButton#savedRemoveButton:hover {
+    color: $error;
+    border-color: $error;
+    background-color: $error_bg;
+}
+QPushButton#savedRemoveButton:pressed {
+    background-color: $error_bg;
+    border-color: $error;
+}
+QPushButton#savedRemoveButton[armed="true"] {
+    background-color: $error;
+    color: $on_accent;
+    border: 1px solid $error;
+}
+QPushButton#savedRemoveButton[armed="true"]:hover {
+    background-color: $error;
+    color: $on_accent;
+    border-color: $error;
 }
 QPushButton[small="true"] {
     padding: 6px 12px;

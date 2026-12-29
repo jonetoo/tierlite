@@ -6,7 +6,7 @@ import os
 import sys
 from collections.abc import Callable
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, QSize, QTimer, Qt
+from PySide6.QtCore import QEvent, QProcess, QProcessEnvironment, QSize, QTimer, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QIcon
 from PySide6.QtWidgets import (
     QApplication,
@@ -43,6 +43,14 @@ from ..core.preferences import (
     next_theme_mode,
     save_language_mode,
     save_theme_mode,
+)
+from ..core.servers import (
+    SavedServer,
+    forget_server,
+    load_servers,
+    remember_server,
+    save_servers,
+    update_server_name,
 )
 from ..core.zerotier import (
     ErrorKind,
@@ -85,6 +93,8 @@ _THEME_LABEL_KEYS = {
     "dark": "theme.mode.dark",
 }
 
+_REMOVE_CONFIRM_MS = 4000
+
 
 class MainWindow(QMainWindow):
     def __init__(self, *, tools: Tools | None = None) -> None:
@@ -110,11 +120,18 @@ class MainWindow(QMainWindow):
         self._start_error: TextValue | None = None
         self._join_error: TextValue | None = None
 
+        self._saved_servers: list[SavedServer] = load_servers()
+        self._saved_connect_buttons: dict[str, QPushButton] = {}
+        self._saved_remove_buttons: dict[str, QPushButton] = {}
+        self._armed_remove_id: str | None = None
+        self._remove_filter_installed = False
+
         self._initializing = True
         self._op_in_progress = False
         self._waiting_for_running = False
         self._joining = False
         self._joining_id: str | None = None
+        self._join_from_input = False
         self._passive_refresh_enabled = False
         self._closing = False
 
@@ -134,6 +151,12 @@ class MainWindow(QMainWindow):
             self.setWindowIcon(QIcon(str(icon_path)))
         self._icon_path = icon_path
 
+        self._remove_confirm_timer = QTimer(self)
+        self._remove_confirm_timer.setSingleShot(True)
+        self._remove_confirm_timer.setInterval(_REMOVE_CONFIRM_MS)
+        self._remove_confirm_timer.timeout.connect(
+            self._cancel_remove_confirmation
+        )
         self._build_ui()
         self._refresh_service_ui()
 
@@ -693,7 +716,10 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------ listas
 
     def _render_networks(self) -> None:
+        self._cancel_remove_confirmation(update_ui=False)
         self._disconnect_buttons = []
+        self._saved_connect_buttons = {}
+        self._saved_remove_buttons = {}
         self._clear_layout(self._network_layout)
 
         if self._fatal_error:
@@ -747,8 +773,85 @@ class MainWindow(QMainWindow):
         else:
             for network in self._networks:
                 self._network_layout.addWidget(self._build_network_row(network))
-            self._network_layout.addStretch(1)
+        self._append_saved_servers_section()
+        self._network_layout.addStretch(1)
         self._update_controls()
+
+    def _append_saved_servers_section(self) -> None:
+        if not self._saved_servers:
+            return
+        self._network_layout.addSpacing(4)
+        divider = QFrame()
+        divider.setObjectName("savedDivider")
+        divider.setFixedHeight(1)
+        self._network_layout.addWidget(divider)
+        title = QLabel(i18n.t("saved.title"))
+        title.setObjectName("savedTitle")
+        self._network_layout.addWidget(title)
+        connected = (
+            {network.id: network for network in self._networks}
+            if self._service_state is ServiceState.RUNNING
+            else {}
+        )
+        for server in self._saved_servers:
+            self._network_layout.addWidget(
+                self._build_saved_server_row(server, connected.get(server.id))
+            )
+
+    def _build_saved_server_row(
+        self, server: SavedServer, connected_network: Network | None
+    ) -> QFrame:
+        row = QFrame()
+        row.setObjectName("savedServerRow")
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(12, 9, 10, 9)
+        layout.setSpacing(8)
+
+        left = QVBoxLayout()
+        left.setSpacing(1)
+        name_label = QLabel(server.name.strip() or i18n.t("saved.unnamed"))
+        name_label.setObjectName("savedServerName")
+        name_label.setWordWrap(True)
+        name_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        id_label = QLabel(server.id)
+        id_label.setObjectName("networkId")
+        id_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        left.addWidget(name_label)
+        left.addWidget(id_label)
+        layout.addLayout(left, 1)
+
+        if connected_network is not None:
+            badge = QLabel(f"● {i18n.t('network.status.ok')}")
+            badge.setObjectName("savedStatusBadge")
+            badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            layout.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        else:
+            connect_button = self._button(
+                i18n.t("join.button"), "secondaryButton", small=True
+            )
+            connect_button.clicked.connect(
+                lambda _checked=False, sid=server.id: self._on_saved_connect_clicked(
+                    sid
+                )
+            )
+            self._saved_connect_buttons[server.id] = connect_button
+            layout.addWidget(connect_button, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        remove_button = self._button(
+            i18n.t("saved.remove"), "savedRemoveButton"
+        )
+        remove_button.clicked.connect(
+            lambda _checked=False, sid=server.id: self._on_saved_remove_clicked(sid)
+        )
+        self._saved_remove_buttons[server.id] = remove_button
+        self._apply_saved_remove_button_state(remove_button, armed=False)
+        layout.addWidget(remove_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        return row
 
     def _build_network_row(self, network: Network) -> QFrame:
         row = QFrame()
@@ -869,6 +972,18 @@ class MainWindow(QMainWindow):
         )
         for button in self._disconnect_buttons:
             button.setEnabled(can_use)
+        connected_ids = {network.id for network in self._networks}
+        for network_id, button in self._saved_connect_buttons.items():
+            button.setEnabled(can_use and network_id not in connected_ids)
+            button.setText(
+                i18n.t("join.connecting")
+                if (
+                    self._joining
+                    and self._op_in_progress
+                    and self._joining_id == network_id
+                )
+                else i18n.t("join.button")
+            )
         self.start_button.setEnabled(
             self._service_state in {ServiceState.STOPPED, ServiceState.UNKNOWN}
             and not busy
@@ -1017,6 +1132,7 @@ class MainWindow(QMainWindow):
         self._networks_loaded = True
         self._network_error = None
         self._passive_refresh_enabled = True
+        self._sync_saved_server_names(networks)
         if on_success is not None:
             on_success()
         self._refresh_service_ui()
@@ -1074,7 +1190,12 @@ class MainWindow(QMainWindow):
                 return
             if self._service_state is not ServiceState.RUNNING:
                 return
-            if networks != previous or self._network_error is not None:
+            saved_changed = self._sync_saved_server_names(networks)
+            if (
+                networks != previous
+                or self._network_error is not None
+                or saved_changed
+            ):
                 self._networks = networks
                 self._networks_loaded = True
                 self._network_error = None
@@ -1103,6 +1224,17 @@ class MainWindow(QMainWindow):
             self._show_join_error(exc.localized)
             self.network_input.setFocus()
             return
+        self._start_join(network_id, from_input=True)
+
+    def _on_saved_connect_clicked(self, network_id: str) -> None:
+        if self._op_in_progress or self._joining:
+            return
+        if self._service_state is not ServiceState.RUNNING or self._fatal_error:
+            return
+        self._cancel_remove_confirmation()
+        self._start_join(network_id, from_input=False)
+
+    def _start_join(self, network_id: str, *, from_input: bool) -> None:
         if any(network.id == network_id for network in self._networks):
             self._show_join_error(msg("error.network_already_listed"))
             return
@@ -1114,12 +1246,15 @@ class MainWindow(QMainWindow):
         self._hide_join_error()
         self._joining = True
         self._joining_id = network_id
+        self._join_from_input = from_input
         self._run_main(argv, self._on_join_finished, interactive=True)
 
     def _on_join_finished(self, code: int, stdout: str, stderr: str) -> None:
         network_id = self._joining_id or ""
+        from_input = self._join_from_input
         self._joining = False
         self._joining_id = None
+        self._join_from_input = False
         outcome = interpret_action("join", code, stdout, stderr)
         if not outcome.ok:
             if outcome.error_kind is ErrorKind.AUTH:
@@ -1134,14 +1269,120 @@ class MainWindow(QMainWindow):
             return
         self._passive_refresh_enabled = True
         self._hide_join_error()
-        if network_id:
+        if network_id and from_input:
             self.network_input.clear()
+        if network_id:
+            self._saved_servers = remember_server(
+                self._saved_servers, network_id
+            )
+            save_servers(self._saved_servers)
         self._set_message(
             msg("message.join_requested"),
             "success",
             8000,
         )
+        self._refresh_service_ui()
         self._refresh_networks(interactive=True)
+
+    def _sync_saved_server_names(self, networks: list[Network]) -> bool:
+        updated = self._saved_servers
+        changed_any = False
+        for network in networks:
+            updated, changed = update_server_name(updated, network.id, network.name)
+            changed_any = changed_any or changed
+        if changed_any:
+            self._saved_servers = updated
+            save_servers(self._saved_servers)
+        return changed_any
+
+    def _apply_saved_remove_button_state(
+        self, button: QPushButton, *, armed: bool
+    ) -> None:
+        button.setText(i18n.t("saved.remove_confirm" if armed else "saved.remove"))
+        button.setToolTip(
+            i18n.t(
+                "saved.remove_confirm_tooltip"
+                if armed
+                else "saved.remove_tooltip"
+            )
+        )
+        if button.property("armed") != armed:
+            button.setProperty("armed", armed)
+            repolish(button)
+
+    def _install_remove_outside_filter(self) -> None:
+        if self._remove_filter_installed:
+            return
+        app = QApplication.instance()
+        if app is None:
+            return
+        app.installEventFilter(self)
+        self._remove_filter_installed = True
+
+    def _uninstall_remove_outside_filter(self) -> None:
+        if not self._remove_filter_installed:
+            return
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
+        self._remove_filter_installed = False
+
+    def _cancel_remove_confirmation(self, *, update_ui: bool = True) -> None:
+        armed_id = self._armed_remove_id
+        self._armed_remove_id = None
+        self._remove_confirm_timer.stop()
+        self._uninstall_remove_outside_filter()
+        if armed_id is None or not update_ui:
+            return
+        button = self._saved_remove_buttons.get(armed_id)
+        if button is None:
+            return
+        try:
+            self._apply_saved_remove_button_state(button, armed=False)
+        except RuntimeError:
+            pass
+
+    def _on_saved_remove_clicked(self, network_id: str) -> None:
+        if self._closing:
+            return
+        if self._armed_remove_id == network_id:
+            self._cancel_remove_confirmation(update_ui=False)
+            updated = forget_server(self._saved_servers, network_id)
+            if len(updated) == len(self._saved_servers):
+                return
+            self._saved_servers = updated
+            save_servers(self._saved_servers)
+            self._refresh_service_ui()
+            return
+        self._cancel_remove_confirmation(update_ui=True)
+        button = self._saved_remove_buttons.get(network_id)
+        if button is None:
+            return
+        self._armed_remove_id = network_id
+        self._remove_confirm_timer.start()
+        self._install_remove_outside_filter()
+        self._apply_saved_remove_button_state(button, armed=True)
+
+    def eventFilter(self, watched, event) -> bool:
+        if self._armed_remove_id is not None:
+            event_type = event.type()
+            if event_type == QEvent.Type.MouseButtonPress:
+                button = self._saved_remove_buttons.get(self._armed_remove_id)
+                inside = False
+                if button is not None and isinstance(watched, QWidget):
+                    try:
+                        inside = watched is button or button.isAncestorOf(watched)
+                    except RuntimeError:
+                        inside = False
+                if not inside:
+                    self._cancel_remove_confirmation()
+            elif (
+                event_type == QEvent.Type.KeyPress
+                and event.key() == Qt.Key.Key_Escape
+            ):
+                self._cancel_remove_confirmation()
+                return True
+        return super().eventFilter(watched, event)
 
     def _on_leave_clicked(self, network: Network) -> None:
         if self._op_in_progress or self._service_state is not ServiceState.RUNNING:
@@ -1262,6 +1503,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._closing = True
+        self._cancel_remove_confirmation(update_ui=False)
         dialog, self._askpass_dialog = self._askpass_dialog, None
         if dialog is not None:
             try:

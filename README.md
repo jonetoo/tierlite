@@ -2,7 +2,7 @@
 
 A lightweight graphical interface for managing **ZeroTier One** on Linux.
 
-With ZeroTier GUI you can start the ZeroTier service, join a network by its ID, view all connected networks (name, ID, type, IP addresses and status) and disconnect from networks when you want. The interface is available in **Portuguese (Brazil), English and Spanish**, with automatic detection and a language menu in the header. It also includes automatic light/dark theme support.
+With ZeroTier GUI you can start the ZeroTier service, join a network by its ID, view all connected networks (name, ID, type, IP addresses and status) and disconnect from networks when you want. Networks joined manually are also saved locally as **servers**, so you can reconnect with one click or remove them from the list at any time. The interface is available in **Portuguese (Brazil), English and Spanish**, with automatic detection and a language menu in the header. It also includes automatic light/dark theme support.
 
 [![Release](https://img.shields.io/github/v/release/jonetoo/zerotier-gui)](https://github.com/jonetoo/zerotier-gui/releases/latest)
 
@@ -60,10 +60,22 @@ APPIMAGE_EXTRACT_AND_RUN=1 ./zerotier-gui-x86_64.AppImage
 1. Open ZeroTier GUI.
 2. If the ZeroTier service is stopped, the window shows a warning and the **Start service** button. Click it to start the service.
 3. Enter the network ID you want to join (16 hexadecimal characters, for example `8056c2e21c000001`).
-4. Click **Connect**. The network will appear in the list below.
-5. To leave a network, click **Disconnect** and confirm.
+4. Click **Connect**. The network will appear in the list below and will also be saved under **Saved servers**, inside the **Connected networks** card.
+5. To reconnect later, click **Connect** next to the saved server. If it is already active, it is shown as connected instead.
+6. To remove a saved server from the list, click **Remove** and then confirm when the button changes to **Confirm removal?**. The confirmation expires after a few seconds and is cancelled if you click elsewhere, refresh the list or change the language.
+7. To leave a network, click **Disconnect** and confirm.
+
+Removing a saved server only removes it from the saved list; it does **not** disconnect the network if it is currently active. Use **Disconnect** on the connected network for that.
 
 Use **Refresh** to query the networks again. The list is also updated automatically every 5 seconds while the service is running.
+
+## Saved servers
+
+- Only networks joined manually through the application are saved. Networks that were already connected before are not imported automatically.
+- Saved servers are listed from most recently used to oldest, without duplicates, and their names are updated as they become known.
+- Data is stored locally in `~/.config/zerotier-gui/servers.json` (respecting `XDG_CONFIG_HOME`). The file contains only the network ID, the last known name and the last-used time; no passwords or `sudo` data are stored.
+- A removed server is not added back by automatic refreshes. It is saved again only if you connect to it manually.
+- Saved servers remain visible and can be removed even while the ZeroTier service is stopped; connecting is disabled until the service is running.
 
 ## Language
 

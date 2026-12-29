@@ -260,6 +260,15 @@ _CATALOG_PT_BR: dict[str, str] = {
     # Redes conectadas
     "networks.title": "Redes conectadas",
     "networks.hint": "Redes associadas a este dispositivo.",
+    # Servidores salvos
+    "saved.title": "Servidores salvos",
+    "saved.unnamed": "Servidor salvo",
+    "saved.remove": "Remover",
+    "saved.remove_confirm": "Confirmar remoção?",
+    "saved.remove_tooltip": (
+        "Remover dos servidores salvos (não desconecta a rede)"
+    ),
+    "saved.remove_confirm_tooltip": "Clique novamente para confirmar a remoção",
     "placeholder.fatal.title": "ZeroTier indisponível",
     "placeholder.stopped.title": "Serviço parado",
     "placeholder.stopped.detail": (
@@ -430,6 +439,15 @@ _CATALOG_EN: dict[str, str] = {
     # Connected networks
     "networks.title": "Connected networks",
     "networks.hint": "Networks associated with this device.",
+    # Saved servers
+    "saved.title": "Saved servers",
+    "saved.unnamed": "Saved server",
+    "saved.remove": "Remove",
+    "saved.remove_confirm": "Confirm removal?",
+    "saved.remove_tooltip": (
+        "Remove from saved servers (does not disconnect the network)"
+    ),
+    "saved.remove_confirm_tooltip": "Click again to confirm removal",
     "placeholder.fatal.title": "ZeroTier unavailable",
     "placeholder.stopped.title": "Service stopped",
     "placeholder.stopped.detail": (
@@ -584,6 +602,15 @@ _CATALOG_ES: dict[str, str] = {
     # Redes conectadas
     "networks.title": "Redes conectadas",
     "networks.hint": "Redes asociadas a este dispositivo.",
+    # Servidores guardados
+    "saved.title": "Servidores guardados",
+    "saved.unnamed": "Servidor guardado",
+    "saved.remove": "Eliminar",
+    "saved.remove_confirm": "¿Confirmar eliminación?",
+    "saved.remove_tooltip": (
+        "Eliminar de los servidores guardados (no desconecta la red)"
+    ),
+    "saved.remove_confirm_tooltip": "Haz clic de nuevo para confirmar la eliminación",
     "placeholder.fatal.title": "ZeroTier no disponible",
     "placeholder.stopped.title": "Servicio detenido",
     "placeholder.stopped.detail": (
