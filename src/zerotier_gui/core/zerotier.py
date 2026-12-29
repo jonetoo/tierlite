@@ -13,8 +13,13 @@ import shutil
 from dataclasses import dataclass
 from enum import Enum
 
+from . import i18n
+from .i18n import LocalizedText, msg
+
 SERVICE_NAME = "zerotier-one"
 SERVICE_UNIT = "zerotier-one.service"
+# Mantido estável porque é passado ao sudo via ``-p``; o diálogo gráfico
+# traduz o texto amigável a partir dele.
 SUDO_PROMPT = "Senha de administrador para o ZeroTier:"
 NETWORK_ID_PATTERN = re.compile(r"^[0-9a-fA-F]{16}$")
 
@@ -26,20 +31,20 @@ _TABLE_LINE = re.compile(
     rf"(?:\s+(?P<ips>.*))?$"
 )
 
-STATUS_LABELS = {
-    "OK": "Conectado",
-    "REQUESTING_CONFIGURATION": "Solicitando configuração",
-    "ACCESS_DENIED": "Acesso negado",
-    "NOT_FOUND": "Rede não encontrada",
-    "PORT_ERROR": "Erro na porta virtual",
-    "CLIENT_TOO_OLD": "Cliente desatualizado",
-    "AUTHENTICATION_REQUIRED": "Autenticação necessária",
-    "INITIALIZING": "Inicializando",
+STATUS_LABELS: dict[str, LocalizedText] = {
+    "OK": msg("network.status.ok"),
+    "REQUESTING_CONFIGURATION": msg("network.status.requesting_configuration"),
+    "ACCESS_DENIED": msg("network.status.access_denied"),
+    "NOT_FOUND": msg("network.status.not_found"),
+    "PORT_ERROR": msg("network.status.port_error"),
+    "CLIENT_TOO_OLD": msg("network.status.client_too_old"),
+    "AUTHENTICATION_REQUIRED": msg("network.status.authentication_required"),
+    "INITIALIZING": msg("network.status.initializing"),
 }
 
-TYPE_LABELS = {
-    "PRIVATE": "Privada",
-    "PUBLIC": "Pública",
+TYPE_LABELS: dict[str, LocalizedText] = {
+    "PRIVATE": msg("network.type.private"),
+    "PUBLIC": msg("network.type.public"),
 }
 
 
@@ -59,15 +64,26 @@ class ErrorKind(str, Enum):
     OTHER = "other"
 
 
-class InvalidNetworkId(ValueError):
+class _LocalizedError:
+    """Erro que guarda chave/parâmetros para poder ser traduzido ao vivo."""
+
+    def __init__(self, key: str, **params: object) -> None:
+        self.localized = msg(key, **params)
+        super().__init__()
+
+    def __str__(self) -> str:
+        return self.localized.render()
+
+
+class InvalidNetworkId(_LocalizedError, ValueError):
     """O texto informado não é um ID de rede ZeroTier válido."""
 
 
-class MissingToolError(RuntimeError):
+class MissingToolError(_LocalizedError, RuntimeError):
     """Algum programa necessário não foi encontrado no sistema."""
 
 
-class NetworkParseError(ValueError):
+class NetworkParseError(_LocalizedError, ValueError):
     """A saída do ``zerotier-cli listnetworks`` não pôde ser interpretada."""
 
 
@@ -93,21 +109,27 @@ class Network:
 
     @property
     def display_name(self) -> str:
-        return self.name.strip() or "Rede sem nome"
+        return self.name.strip() or i18n.t("network.unnamed")
 
     @property
     def status_label(self) -> str:
         raw = self.status.strip()
         if not raw:
-            return "Desconhecido"
-        return STATUS_LABELS.get(raw.upper(), raw.replace("_", " ").capitalize())
+            return i18n.t("network.status.unknown")
+        labeled = STATUS_LABELS.get(raw.upper())
+        if labeled is not None:
+            return labeled.render()
+        return raw.replace("_", " ").capitalize()
 
     @property
     def type_label(self) -> str:
         raw = self.type.strip()
         if not raw:
             return "—"
-        return TYPE_LABELS.get(raw.upper(), raw.capitalize())
+        labeled = TYPE_LABELS.get(raw.upper())
+        if labeled is not None:
+            return labeled.render()
+        return raw.capitalize()
 
     @property
     def status_tone(self) -> str:
@@ -124,7 +146,7 @@ class Network:
 @dataclass(frozen=True)
 class CommandOutcome:
     ok: bool
-    message: str
+    message: str | LocalizedText
     error_kind: ErrorKind | None = None
 
 
@@ -142,9 +164,7 @@ def normalize_network_id(raw: str) -> str:
 
     value = raw.strip().lower()
     if not NETWORK_ID_PATTERN.fullmatch(value):
-        raise InvalidNetworkId(
-            "O ID da rede deve ter exatamente 16 caracteres hexadecimais (0-9, a-f)."
-        )
+        raise InvalidNetworkId("error.invalid_network_id")
     return value
 
 
@@ -156,29 +176,23 @@ def _effective_euid(euid: int | None) -> int:
     return os.geteuid() if euid is None else euid
 
 
-def _require(path: str | None, message: str) -> str:
+def _require(path: str | None, message_key: str) -> str:
     if not path:
-        raise MissingToolError(message)
+        raise MissingToolError(message_key)
     return path
 
 
 def _privileged_prefix(tools: Tools, *, interactive: bool, euid: int) -> list[str]:
     if euid == 0:
         return []
-    sudo = _require(
-        tools.sudo,
-        "O sudo não foi encontrado. Instale o sudo ou execute o aplicativo como root.",
-    )
+    sudo = _require(tools.sudo, "error.missing_sudo")
     if interactive:
         return [sudo, "-A", "-p", SUDO_PROMPT, "--"]
     return [sudo, "-n", "--"]
 
 
 def _zerotier_cli(tools: Tools) -> str:
-    return _require(
-        tools.zerotier_cli,
-        "O zerotier-cli não foi encontrado. Instale o ZeroTier One para continuar.",
-    )
+    return _require(tools.zerotier_cli, "error.missing_zerotier_cli")
 
 
 def service_status_command(
@@ -200,10 +214,7 @@ def start_service_command(
     prefix = _privileged_prefix(
         tools, interactive=interactive, euid=_effective_euid(euid)
     )
-    systemctl = _require(
-        tools.systemctl,
-        "O systemctl não foi encontrado; não é possível iniciar o serviço automaticamente.",
-    )
+    systemctl = _require(tools.systemctl, "error.missing_systemctl")
     return prefix + [systemctl, "start", SERVICE_UNIT]
 
 
@@ -264,10 +275,10 @@ def parse_service_status(kind: str, returncode: int, stdout: str) -> ServiceStat
 def _parse_json_networks(data: object) -> list[Network]:
     if isinstance(data, dict):
         if not (data.get("nwid") or data.get("id")):
-            raise NetworkParseError("Resposta inesperada do zerotier-cli.")
+            raise NetworkParseError("error.parse.unexpected_response")
         data = [data]
     if not isinstance(data, list):
-        raise NetworkParseError("Resposta inesperada do zerotier-cli.")
+        raise NetworkParseError("error.parse.unexpected_response")
     networks: list[Network] = []
     for item in data:
         if not isinstance(item, dict):
@@ -325,9 +336,7 @@ def _parse_table_networks(text: str) -> list[Network]:
             )
         )
     if not saw_line:
-        raise NetworkParseError(
-            "Não foi possível interpretar a lista de redes retornada pelo zerotier-cli."
-        )
+        raise NetworkParseError("error.parse.networks")
     return sorted(networks, key=lambda net: (net.display_name.casefold(), net.id))
 
 
@@ -341,9 +350,7 @@ def parse_networks(output: str) -> list[Network]:
         try:
             data = json.loads(text)
         except json.JSONDecodeError as exc:
-            raise NetworkParseError(
-                f"Resposta JSON inválida do zerotier-cli: {exc.msg}."
-            ) from exc
+            raise NetworkParseError("error.parse.invalid_json", detail=exc.msg) from exc
         return _parse_json_networks(data)
     return _parse_table_networks(text)
 
@@ -406,7 +413,9 @@ def classify_failure(stdout: str, stderr: str, returncode: int) -> ErrorKind:
     return ErrorKind.OTHER
 
 
-def _first_detail_line(stdout: str, stderr: str, returncode: int) -> str:
+def _first_detail_line(
+    stdout: str, stderr: str, returncode: int
+) -> str | LocalizedText:
     for text in (stderr, stdout):
         for raw_line in text.splitlines():
             line = raw_line.strip()
@@ -417,33 +426,33 @@ def _first_detail_line(stdout: str, stderr: str, returncode: int) -> str:
             if len(line) > 180:
                 line = line[:177] + "..."
             return line
-    return f"código de saída {returncode}"
+    return msg("error.exit_code", returncode=returncode)
 
 
 def describe_failure(
     stdout: str, stderr: str, returncode: int
-) -> tuple[ErrorKind, str]:
+) -> tuple[ErrorKind, LocalizedText]:
     kind = classify_failure(stdout, stderr, returncode)
     text = _combined_output(stdout, stderr)
 
     if kind is ErrorKind.AUTH:
-        return kind, "Autenticação não concluída. Digite a senha para continuar."
+        return kind, msg("error.auth_dialog")
     if kind is ErrorKind.SERVICE:
-        return kind, "O serviço do ZeroTier não está em execução."
+        return kind, msg("error.service_not_running")
     if kind is ErrorKind.NOT_FOUND:
-        return kind, "Rede não encontrada."
+        return kind, msg("error.network_not_found")
     if kind is ErrorKind.INVALID:
         detail = _first_detail_line(stdout, stderr, returncode)
-        return kind, f"ID de rede inválido ({detail})."
+        return kind, msg("error.invalid_network_id_detail", detail=detail)
     if kind is ErrorKind.PERMISSION:
         if "sudoers" in text or "not allowed to execute" in text:
-            return kind, "Seu usuário não tem permissão para usar o sudo."
+            return kind, msg("error.permission_sudo")
         if "terminal is required" in text or "askpass" in text:
-            return kind, "O sudo não conseguiu abrir o diálogo de senha."
-        return kind, "Operação não autorizada pelo serviço do ZeroTier."
+            return kind, msg("error.askpass_failed")
+        return kind, msg("error.operation_not_authorized")
 
     detail = _first_detail_line(stdout, stderr, returncode)
-    return kind, f"Falha ao executar o comando ({detail})."
+    return kind, msg("error.command_failed", detail=detail)
 
 
 def interpret_failure(returncode: int, stdout: str, stderr: str) -> CommandOutcome:
@@ -464,9 +473,11 @@ def interpret_action(
         ok = first_line.startswith("200")
     if ok:
         messages = {
-            "join": "Solicitação de conexão enviada.",
-            "leave": "Rede desconectada.",
-            "start": "Serviço iniciado.",
+            "join": msg("action_result.join"),
+            "leave": msg("action_result.leave"),
+            "start": msg("action_result.start"),
         }
-        return CommandOutcome(ok=True, message=messages.get(action, "Operação concluída."))
+        return CommandOutcome(
+            ok=True, message=messages.get(action, msg("action_result.generic"))
+        )
     return interpret_failure(returncode, stdout, stderr)

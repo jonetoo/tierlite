@@ -354,7 +354,7 @@ QPushButton[small="true"] {
     padding: 6px 12px;
     font-size: 12px;
 }
-QPushButton#themeButton {
+QPushButton#themeButton, QPushButton#languageButton {
     background-color: transparent;
     color: $muted;
     border: 1px solid $border;
@@ -364,13 +364,54 @@ QPushButton#themeButton {
     font-size: 12px;
     font-weight: 600;
 }
-QPushButton#themeButton:hover {
+QPushButton#themeButton:hover, QPushButton#languageButton:hover {
     color: $accent;
     border-color: $accent;
     background-color: $surface;
 }
-QPushButton#themeButton:pressed {
+QPushButton#themeButton:pressed, QPushButton#languageButton:pressed {
     background-color: $accent_soft;
+}
+QPushButton#languageButton::menu-indicator {
+    image: none;
+    width: 0px;
+}
+QMenu {
+    background-color: $surface;
+    color: $text;
+    border: 1px solid $border_strong;
+    border-radius: 10px;
+    padding: 6px;
+}
+QMenu::item {
+    background-color: transparent;
+    color: $text;
+    padding: 7px 20px 7px 30px;
+    border-radius: 6px;
+    font-size: 13px;
+}
+QMenu::item:selected {
+    background-color: $accent_soft;
+    color: $on_accent_soft;
+}
+QMenu::item:disabled {
+    color: $disabled_text;
+}
+QMenu::separator {
+    height: 1px;
+    background: $border;
+    margin: 4px 8px;
+}
+QMenu::indicator {
+    width: 12px;
+    height: 12px;
+    border: 1px solid $border_strong;
+    border-radius: 3px;
+    background-color: $input_bg;
+}
+QMenu::indicator:checked {
+    background-color: $accent;
+    border-color: $accent;
 }
 QScrollArea {
     background: transparent;

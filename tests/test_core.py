@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+os.environ["ZEROTIER_GUI_LANG"] = "pt_BR"
 
+from zerotier_gui.core import i18n  # noqa: E402
 from zerotier_gui.core.zerotier import (  # noqa: E402
     SUDO_PROMPT,
     CommandOutcome,
@@ -32,6 +35,10 @@ from zerotier_gui.core.zerotier import (  # noqa: E402
     service_status_command,
     start_service_command,
 )
+
+def setUpModule() -> None:
+    i18n.set_language("pt_BR")
+
 
 TOOLS = Tools(
     zerotier_cli="/usr/bin/zerotier-cli",
@@ -228,18 +235,17 @@ class NetworkParsingTests(unittest.TestCase):
 
 class FailureInterpretationTests(unittest.TestCase):
     def test_successful_actions(self) -> None:
-        self.assertEqual(
-            interpret_action("join", 0, "200 join OK\n", ""),
-            CommandOutcome(True, "Solicitação de conexão enviada."),
-        )
-        self.assertEqual(
-            interpret_action("leave", 0, "200 leave OK\n", ""),
-            CommandOutcome(True, "Rede desconectada."),
-        )
-        self.assertEqual(
-            interpret_action("start", 0, "", ""),
-            CommandOutcome(True, "Serviço iniciado."),
-        )
+        join = interpret_action("join", 0, "200 join OK\n", "")
+        self.assertTrue(join.ok)
+        self.assertIsNone(join.error_kind)
+        self.assertEqual(str(join.message), "Solicitação de conexão enviada.")
+        leave = interpret_action("leave", 0, "200 leave OK\n", "")
+        self.assertTrue(leave.ok)
+        self.assertEqual(str(leave.message), "Rede desconectada.")
+        start = interpret_action("start", 0, "", "")
+        self.assertTrue(start.ok)
+        self.assertEqual(str(start.message), "Serviço iniciado.")
+        self.assertIsInstance(join, CommandOutcome)
 
     def test_join_error_with_zero_exit_code(self) -> None:
         outcome = interpret_action("join", 0, "401 join failed\n", "")
@@ -252,24 +258,26 @@ class FailureInterpretationTests(unittest.TestCase):
         outcome = interpret_action("join", 1, "", stderr)
         self.assertFalse(outcome.ok)
         self.assertIs(outcome.error_kind, ErrorKind.AUTH)
-        self.assertIn("Autenticação", outcome.message)
+        self.assertIn("Autenticação", str(outcome.message))
 
     def test_service_unreachable(self) -> None:
         stderr = "Error connecting to the ZeroTier service: Is zerotier-one running?\n"
         self.assertIs(classify_failure("", stderr, 1), ErrorKind.SERVICE)
-        self.assertIn("não está em execução", describe_failure("", stderr, 1)[1])
+        self.assertIn(
+            "não está em execução", str(describe_failure("", stderr, 1)[1])
+        )
 
     def test_network_not_found(self) -> None:
         self.assertIs(classify_failure("404 network not found", "", 1), ErrorKind.NOT_FOUND)
         outcome = interpret_failure(1, "404 network not found", "")
-        self.assertEqual(outcome.message, "Rede não encontrada.")
+        self.assertEqual(str(outcome.message), "Rede não encontrada.")
 
     def test_other_error_includes_detail(self) -> None:
         stderr = "Failed to start zerotier-one.service: Unit zerotier-one.service not found.\n"
         outcome = interpret_failure(5, "", stderr)
         self.assertFalse(outcome.ok)
         self.assertIs(outcome.error_kind, ErrorKind.OTHER)
-        self.assertIn("Unit zerotier-one.service not found", outcome.message)
+        self.assertIn("Unit zerotier-one.service not found", str(outcome.message))
 
 
 if __name__ == "__main__":

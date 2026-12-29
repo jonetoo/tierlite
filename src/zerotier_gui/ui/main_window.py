@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, QSize, QTimer, Qt
-from PySide6.QtGui import QCloseEvent, QIcon
+from PySide6.QtGui import QAction, QCloseEvent, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -24,12 +25,23 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..core import i18n
 from ..core.askpass import AskpassHelper
 from ..core.askpass_server import AskpassServer
+from ..core.i18n import (
+    LANGUAGE_NAMES,
+    LANGUAGE_SHORT_CODES,
+    LANGUAGES,
+    LocalizedText,
+    display_text,
+    initial_language_mode,
+    msg,
+    resolve_language,
+)
 from ..core.preferences import (
-    THEME_LABELS,
     initial_theme_mode,
     next_theme_mode,
+    save_language_mode,
     save_theme_mode,
 )
 from ..core.zerotier import (
@@ -58,20 +70,30 @@ from .theme import apply_app_theme, repolish, resolve_dark
 
 ProcessCallback = Callable[[int, str, str], None]
 StatusCallback = Callable[[ServiceState], None]
+TextValue = str | LocalizedText
 
 _SERVICE_PILL = {
-    ServiceState.RUNNING: ("Serviço ativo", "ok"),
-    ServiceState.STARTING: ("Iniciando serviço…", "warn"),
-    ServiceState.STOPPED: ("Serviço parado", "warn"),
-    ServiceState.UNKNOWN: ("Verificando…", "neutral"),
+    ServiceState.RUNNING: ("service.pill.running", "ok"),
+    ServiceState.STARTING: ("service.pill.starting", "warn"),
+    ServiceState.STOPPED: ("service.pill.stopped", "warn"),
+    ServiceState.UNKNOWN: ("service.pill.unknown", "neutral"),
+}
+
+_THEME_LABEL_KEYS = {
+    "system": "theme.mode.system",
+    "light": "theme.mode.light",
+    "dark": "theme.mode.dark",
 }
 
 
 class MainWindow(QMainWindow):
     def __init__(self, *, tools: Tools | None = None) -> None:
         super().__init__()
+        self._language_mode = initial_language_mode()
+        self._language = resolve_language(self._language_mode)
+        i18n.set_language(self._language)
         self._tools = tools or discover_tools()
-        self._askpass = AskpassHelper()
+        self._askpass = AskpassHelper(self._language)
         self._askpass_server = AskpassServer(self)
         self._askpass.set_socket_path(self._askpass_server.start())
         self._askpass_server.passwordRequested.connect(self._on_password_requested)
@@ -83,9 +105,10 @@ class MainWindow(QMainWindow):
         self._networks: list[Network] = []
         self._networks_loaded = False
         self._loading_networks = False
-        self._network_error: str | None = None
-        self._fatal_error: str | None = None
-        self._start_error: str | None = None
+        self._network_error: TextValue | None = None
+        self._fatal_error: TextValue | None = None
+        self._start_error: TextValue | None = None
+        self._join_error: TextValue | None = None
 
         self._initializing = True
         self._op_in_progress = False
@@ -100,6 +123,8 @@ class MainWindow(QMainWindow):
         self._auto_proc: QProcess | None = None
         self._disconnect_buttons: list[QPushButton] = []
         self._message_serial = 0
+        self._message_text: TextValue | None = None
+        self._message_tone = "info"
 
         self.setWindowTitle("ZeroTier")
         self.setMinimumSize(720, 580)
@@ -166,24 +191,47 @@ class MainWindow(QMainWindow):
         title_box.setSpacing(1)
         title = QLabel("ZeroTier")
         title.setObjectName("appTitle")
-        subtitle = QLabel("Controle simples das suas redes")
-        subtitle.setObjectName("appSubtitle")
+        self.subtitle_label = QLabel("")
+        self.subtitle_label.setObjectName("appSubtitle")
         title_box.addWidget(title)
-        title_box.addWidget(subtitle)
-        self.service_pill = QLabel("Verificando serviço…")
+        title_box.addWidget(self.subtitle_label)
+        self.service_pill = QLabel("")
         self.service_pill.setObjectName("servicePill")
         self.service_pill.setProperty("state", "neutral")
         self.service_pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.service_pill.setMinimumWidth(150)
-        self.theme_button = QPushButton("Tema: Sistema")
+
+        self.language_button = QPushButton("")
+        self.language_button.setObjectName("languageButton")
+        self.language_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.language_button.setAutoDefault(False)
+        self._language_menu = QMenu(self)
+        self._language_auto_action = self._language_menu.addAction("")
+        self._language_auto_action.setCheckable(True)
+        self._language_auto_action.triggered.connect(
+            lambda _checked=False: self._set_language_mode("system")
+        )
+        self._language_menu.addSeparator()
+        self._language_actions: dict[str, QAction] = {}
+        for language in LANGUAGES:
+            action = self._language_menu.addAction(LANGUAGE_NAMES[language])
+            action.setCheckable(True)
+            action.triggered.connect(
+                lambda _checked=False, value=language: self._set_language_mode(value)
+            )
+            self._language_actions[language] = action
+        self.language_button.setMenu(self._language_menu)
+
+        self.theme_button = QPushButton("")
         self.theme_button.setObjectName("themeButton")
         self.theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.theme_button.setAutoDefault(False)
         self.theme_button.clicked.connect(self._on_theme_button_clicked)
-        self._update_theme_button()
+        self._retranslate_header()
         header.addWidget(icon_label)
         header.addLayout(title_box)
         header.addStretch(1)
+        header.addWidget(self.language_button, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(self.theme_button, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(self.service_pill, 0, Qt.AlignmentFlag.AlignVCenter)
         outer.addLayout(header)
@@ -198,7 +246,7 @@ class MainWindow(QMainWindow):
         self.banner_text = QLabel("")
         self.banner_text.setObjectName("bannerText")
         self.banner_text.setWordWrap(True)
-        self.start_button = self._button("Iniciar serviço", "primaryButton")
+        self.start_button = self._button(i18n.t("service.start"), "primaryButton")
         self.start_button.setMinimumWidth(140)
         self.start_button.clicked.connect(self._on_start_service)
         banner_layout.addWidget(self.banner_text, 1)
@@ -213,21 +261,19 @@ class MainWindow(QMainWindow):
         join_layout = QVBoxLayout(join_card)
         join_layout.setContentsMargins(18, 16, 18, 16)
         join_layout.setSpacing(10)
-        join_title = QLabel("Conectar a uma rede")
-        join_title.setObjectName("sectionTitle")
-        join_hint = QLabel("Informe o ID de 16 caracteres da rede que deseja ingressar.")
-        join_hint.setObjectName("mutedText")
-        join_hint.setWordWrap(True)
+        self.join_title_label = QLabel("")
+        self.join_title_label.setObjectName("sectionTitle")
+        self.join_hint_label = QLabel("")
+        self.join_hint_label.setObjectName("mutedText")
+        self.join_hint_label.setWordWrap(True)
         join_row = QHBoxLayout()
         join_row.setSpacing(10)
         self.network_input = QLineEdit()
         self.network_input.setObjectName("networkInput")
-        self.network_input.setPlaceholderText("Ex.: 8056c2e21c000001")
         self.network_input.setMaxLength(24)
-        self.network_input.setAccessibleName("ID da rede")
         self.network_input.returnPressed.connect(self._on_join_clicked)
         self.network_input.textChanged.connect(self._on_input_changed)
-        self.connect_button = self._button("Conectar", "primaryButton")
+        self.connect_button = self._button(i18n.t("join.button"), "primaryButton")
         self.connect_button.setMinimumWidth(120)
         self.connect_button.clicked.connect(self._on_join_clicked)
         join_row.addWidget(self.network_input, 1)
@@ -236,8 +282,8 @@ class MainWindow(QMainWindow):
         self.join_error.setObjectName("fieldError")
         self.join_error.setWordWrap(True)
         self.join_error.hide()
-        join_layout.addWidget(join_title)
-        join_layout.addWidget(join_hint)
+        join_layout.addWidget(self.join_title_label)
+        join_layout.addWidget(self.join_hint_label)
         join_layout.addLayout(join_row)
         join_layout.addWidget(self.join_error)
         outer.addWidget(join_card)
@@ -252,13 +298,15 @@ class MainWindow(QMainWindow):
         net_header.setSpacing(12)
         net_titles = QVBoxLayout()
         net_titles.setSpacing(2)
-        net_title = QLabel("Redes conectadas")
-        net_title.setObjectName("sectionTitle")
-        net_hint = QLabel("Redes associadas a este dispositivo.")
-        net_hint.setObjectName("mutedText")
-        net_titles.addWidget(net_title)
-        net_titles.addWidget(net_hint)
-        self.refresh_button = self._button("Atualizar", "secondaryButton", small=True)
+        self.networks_title_label = QLabel("")
+        self.networks_title_label.setObjectName("sectionTitle")
+        self.networks_hint_label = QLabel("")
+        self.networks_hint_label.setObjectName("mutedText")
+        net_titles.addWidget(self.networks_title_label)
+        net_titles.addWidget(self.networks_hint_label)
+        self.refresh_button = self._button(
+            i18n.t("networks.refresh"), "secondaryButton", small=True
+        )
         self.refresh_button.clicked.connect(self._on_refresh_clicked)
         net_header.addLayout(net_titles)
         net_header.addStretch(1)
@@ -296,16 +344,16 @@ class MainWindow(QMainWindow):
         )
         self.message_label.hide()
         outer.addWidget(self.message_label)
+        self._retranslate_ui()
 
     # -------------------------------------------------------------- tema
 
     def _update_theme_button(self) -> None:
-        label = THEME_LABELS.get(self._theme_mode, THEME_LABELS["system"])
-        self.theme_button.setText(f"Tema: {label}")
-        self.theme_button.setToolTip(
-            "Alternar tema: Sistema → Claro → Escuro (a escolha fica salva)"
-        )
-        self.theme_button.setAccessibleName(f"Tema da interface: {label}")
+        key = _THEME_LABEL_KEYS.get(self._theme_mode, "theme.mode.system")
+        label = i18n.t(key)
+        self.theme_button.setText(i18n.t("theme.button", label=label))
+        self.theme_button.setToolTip(i18n.t("theme.tooltip"))
+        self.theme_button.setAccessibleName(i18n.t("theme.accessible", label=label))
 
     def _on_theme_button_clicked(self) -> None:
         self._theme_mode = next_theme_mode(self._theme_mode)
@@ -336,8 +384,66 @@ class MainWindow(QMainWindow):
             self.banner,
             self.message_label,
             self.theme_button,
+            self.language_button,
         ):
             repolish(widget)
+        self._refresh_service_ui()
+
+    # ------------------------------------------------------------ idioma
+
+    def _update_language_button(self) -> None:
+        code = LANGUAGE_SHORT_CODES.get(self._language, "EN")
+        self.language_button.setText(f"{code} ▾")
+        name = LANGUAGE_NAMES.get(self._language, "English")
+        self.language_button.setToolTip(i18n.t("language.tooltip"))
+        self.language_button.setAccessibleName(
+            i18n.t("language.accessible", name=name)
+        )
+        self._language_auto_action.setText(i18n.t("language.system"))
+        self._language_auto_action.setChecked(self._language_mode == "system")
+        for language, action in self._language_actions.items():
+            action.setChecked(language == self._language_mode)
+
+    def _set_language_mode(self, mode: str) -> None:
+        parsed = i18n.parse_language_mode(mode)
+        if parsed is None:
+            return
+        self._language_mode = parsed
+        save_language_mode(parsed)
+        self._apply_language()
+
+    def _apply_language(self) -> None:
+        language = resolve_language(self._language_mode)
+        self._language = language
+        i18n.set_language(language)
+        self._askpass.set_language(language)
+        self._retranslate_ui()
+
+    def _retranslate_header(self) -> None:
+        self.subtitle_label.setText(i18n.t("app.subtitle"))
+        self._update_language_button()
+        self._update_theme_button()
+
+    def _retranslate_ui(self) -> None:
+        if self._closing:
+            return
+        self._retranslate_header()
+        self.join_title_label.setText(i18n.t("join.title"))
+        self.join_hint_label.setText(i18n.t("join.hint"))
+        self.network_input.setPlaceholderText(i18n.t("join.placeholder"))
+        self.network_input.setAccessibleName(i18n.t("join.input_accessible"))
+        self.networks_title_label.setText(i18n.t("networks.title"))
+        self.networks_hint_label.setText(i18n.t("networks.hint"))
+        if self._join_error is not None:
+            self.join_error.setText(display_text(self._join_error))
+        if self._message_text is not None:
+            self.message_label.setText(display_text(self._message_text))
+        dialog = self._askpass_dialog
+        if dialog is not None:
+            try:
+                dialog.retranslate()
+            except RuntimeError:
+                pass
         self._refresh_service_ui()
 
     # --------------------------------------------------------- processos
@@ -348,6 +454,11 @@ class MainWindow(QMainWindow):
             # Evita que binários do sistema carreguem bibliotecas do AppImage.
             for key in ("LD_LIBRARY_PATH", "PYTHONHOME", "PYTHONPATH"):
                 env.pop(key, None)
+        # Mantém mensagens de erro das ferramentas externas (sudo, systemctl)
+        # em um idioma previsível para classificar falhas; a interface é
+        # traduzida separadamente pelo próprio aplicativo.
+        env["LC_ALL"] = "C"
+        env.pop("LANGUAGE", None)
         return env
 
     def _spawn(
@@ -376,7 +487,7 @@ class MainWindow(QMainWindow):
             except RuntimeError:
                 return
             if exit_status != QProcess.ExitStatus.NormalExit and not stderr:
-                stderr = "O processo foi encerrado inesperadamente."
+                stderr = i18n.t("error.process_terminated")
             proc.deleteLater()
             on_finish(code, stdout, stderr)
 
@@ -384,7 +495,11 @@ class MainWindow(QMainWindow):
             nonlocal finished
             if error == QProcess.ProcessError.FailedToStart and not finished:
                 finished = True
-                message = f"Não foi possível executar “{argv[0]}”: {proc.errorString()}"
+                message = i18n.t(
+                    "error.launch_failed",
+                    command=argv[0],
+                    detail=proc.errorString(),
+                )
                 proc.deleteLater()
                 on_finish(127, "", message)
 
@@ -436,17 +551,11 @@ class MainWindow(QMainWindow):
     def _initial_check(self) -> None:
         if self._closing:
             return
-        fatal: str | None = None
+        fatal: LocalizedText | None = None
         if not self._tools.zerotier_cli:
-            fatal = (
-                "O ZeroTier One não está instalado. Instale o pacote "
-                "zerotier-one e abra o aplicativo novamente."
-            )
+            fatal = msg("error.zerotier_not_installed")
         elif self._tools.systemctl is None and self._tools.pgrep is None:
-            fatal = (
-                "Não foi possível detectar o serviço: systemctl e pgrep "
-                "não foram encontrados no sistema."
-            )
+            fatal = msg("error.no_service_tools")
         if fatal is not None:
             self._initializing = False
             self._fatal_error = fatal
@@ -495,7 +604,7 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(0, self._auto_refresh)
             elif not self._networks_loaded:
                 self._set_message(
-                    "Serviço ativo. Clique em Atualizar para listar as redes.",
+                    msg("message.service_running_click_refresh"),
                     "info",
                     0,
                 )
@@ -522,47 +631,47 @@ class MainWindow(QMainWindow):
         """Retorna (tom, texto, mostrar botão de iniciar)."""
 
         if self._fatal_error:
-            return "error", self._fatal_error, False
+            return "error", display_text(self._fatal_error), False
         state = self._service_state
         if state is ServiceState.STOPPED:
             if self._start_error:
                 return (
                     "error",
-                    f"Não foi possível iniciar o serviço: {self._start_error}",
+                    i18n.t(
+                        "banner.start_failed",
+                        error=display_text(self._start_error),
+                    ),
                     True,
                 )
-            return (
-                "warn",
-                "O serviço do ZeroTier está parado. Inicie o serviço para conectar e listar redes.",
-                True,
-            )
+            return "warn", i18n.t("banner.service_stopped"), True
         if state is ServiceState.STARTING:
-            return "info", "Iniciando o serviço do ZeroTier…", False
+            return "info", i18n.t("banner.starting"), False
         if state is ServiceState.UNKNOWN:
             if self._initializing:
-                return "info", "Verificando o serviço do ZeroTier…", False
+                return "info", i18n.t("banner.checking"), False
             if self._start_error:
                 return (
                     "error",
-                    f"Não foi possível iniciar o serviço: {self._start_error}",
+                    i18n.t(
+                        "banner.start_failed",
+                        error=display_text(self._start_error),
+                    ),
                     True,
                 )
-            return (
-                "warn",
-                "Não foi possível detectar o estado do serviço do ZeroTier.",
-                True,
-            )
+            return "warn", i18n.t("banner.unknown"), True
         return "info", "", False
 
     def _refresh_service_ui(self) -> None:
         if self._closing:
             return
         if self._fatal_error:
-            pill_text, pill_state = "Indisponível", "error"
+            pill_text, pill_state = i18n.t("service.pill.unavailable"), "error"
         else:
-            pill_text, pill_state = _SERVICE_PILL.get(
-                self._service_state, ("Verificando…", "neutral")
+            key, pill_state = _SERVICE_PILL.get(
+                self._service_state,
+                ("service.pill.unknown", "neutral"),
             )
+            pill_text = i18n.t(key)
         self.service_pill.setText(pill_text)
         if self.service_pill.property("state") != pill_state:
             self.service_pill.setProperty("state", pill_state)
@@ -588,44 +697,52 @@ class MainWindow(QMainWindow):
         self._clear_layout(self._network_layout)
 
         if self._fatal_error:
-            self._add_placeholder("ZeroTier indisponível", self._fatal_error)
+            self._add_placeholder(
+                i18n.t("placeholder.fatal.title"),
+                display_text(self._fatal_error),
+            )
         elif self._service_state is ServiceState.STOPPED:
             self._add_placeholder(
-                "Serviço parado",
-                "Inicie o serviço do ZeroTier acima para listar e conectar redes.",
+                i18n.t("placeholder.stopped.title"),
+                i18n.t("placeholder.stopped.detail"),
             )
         elif self._service_state is ServiceState.STARTING:
             self._add_placeholder(
-                "Iniciando o serviço…", "Aguarde enquanto o ZeroTier fica pronto."
+                i18n.t("placeholder.starting.title"),
+                i18n.t("placeholder.starting.detail"),
             )
         elif self._service_state is ServiceState.UNKNOWN:
             if self._initializing:
-                self._add_placeholder("Verificando o serviço…", "Aguarde um instante.")
+                self._add_placeholder(
+                    i18n.t("placeholder.checking.title"),
+                    i18n.t("placeholder.checking.detail"),
+                )
             else:
                 self._add_placeholder(
-                    "Estado do serviço indisponível",
-                    "Não foi possível verificar se o ZeroTier está em execução.",
+                    i18n.t("placeholder.unknown.title"),
+                    i18n.t("placeholder.unknown.detail"),
                 )
         elif self._loading_networks and not self._networks_loaded:
             self._add_placeholder(
-                "Carregando redes…", "Consultando o serviço do ZeroTier."
+                i18n.t("placeholder.loading.title"),
+                i18n.t("placeholder.loading.detail"),
             )
         elif self._network_error:
             self._add_placeholder(
-                "Não foi possível listar as redes",
-                self._network_error,
-                action_text="Tentar novamente",
+                i18n.t("placeholder.error.title"),
+                display_text(self._network_error),
+                action_text=i18n.t("action.retry"),
                 action=lambda: self._refresh_networks(interactive=True),
             )
         elif not self._networks_loaded:
             self._add_placeholder(
-                "Redes não carregadas",
-                "Clique em Atualizar para consultar as redes conectadas.",
+                i18n.t("placeholder.not_loaded.title"),
+                i18n.t("placeholder.not_loaded.detail"),
             )
         elif not self._networks:
             self._add_placeholder(
-                "Nenhuma rede conectada",
-                "Informe o ID de uma rede acima para se conectar.",
+                i18n.t("placeholder.empty.title"),
+                i18n.t("placeholder.empty.detail"),
             )
         else:
             for network in self._networks:
@@ -656,7 +773,7 @@ class MainWindow(QMainWindow):
         if network.assigned_addresses:
             meta_parts.append(", ".join(network.assigned_addresses))
         else:
-            meta_parts.append("Sem endereço IP atribuído")
+            meta_parts.append(i18n.t("network.no_ip"))
         meta_label = QLabel(" · ".join(meta_parts))
         meta_label.setObjectName("networkMeta")
         meta_label.setWordWrap(True)
@@ -674,7 +791,7 @@ class MainWindow(QMainWindow):
         badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
-        disconnect_button = self._button("Desconectar", "dangerButton")
+        disconnect_button = self._button(i18n.t("action.disconnect"), "dangerButton")
         disconnect_button.clicked.connect(
             lambda _checked=False, net=network: self._on_leave_clicked(net)
         )
@@ -741,12 +858,14 @@ class MainWindow(QMainWindow):
         self.connect_button.setEnabled(can_use)
         self.refresh_button.setEnabled(can_use)
         self.connect_button.setText(
-            "Conectando…" if (self._joining and self._op_in_progress) else "Conectar"
+            i18n.t("join.connecting")
+            if (self._joining and self._op_in_progress)
+            else i18n.t("join.button")
         )
         self.refresh_button.setText(
-            "Atualizando…"
+            i18n.t("networks.refreshing")
             if (self._loading_networks and self._op_in_progress)
-            else "Atualizar"
+            else i18n.t("networks.refresh")
         )
         for button in self._disconnect_buttons:
             button.setEnabled(can_use)
@@ -756,7 +875,7 @@ class MainWindow(QMainWindow):
             and not has_fatal
         )
         self.start_button.setText(
-            "Tentar novamente" if self._start_error else "Iniciar serviço"
+            i18n.t("action.retry") if self._start_error else i18n.t("service.start")
         )
 
     # ------------------------------------------------------------- ações
@@ -765,11 +884,13 @@ class MainWindow(QMainWindow):
         if self.join_error.isVisible():
             self._hide_join_error()
 
-    def _show_join_error(self, message: str) -> None:
-        self.join_error.setText(message)
+    def _show_join_error(self, message: TextValue) -> None:
+        self._join_error = message
+        self.join_error.setText(display_text(message))
         self.join_error.show()
 
     def _hide_join_error(self) -> None:
+        self._join_error = None
         self.join_error.hide()
         self.join_error.setText("")
 
@@ -784,7 +905,7 @@ class MainWindow(QMainWindow):
         try:
             argv = start_service_command(self._tools, interactive=True)
         except MissingToolError as exc:
-            self._start_error = str(exc)
+            self._start_error = exc.localized
             self._refresh_service_ui()
             return
         self._start_error = None
@@ -796,7 +917,7 @@ class MainWindow(QMainWindow):
         outcome = interpret_action("start", code, stdout, stderr)
         if not outcome.ok:
             if outcome.error_kind is ErrorKind.AUTH:
-                message = "Autenticação não concluída. Tente novamente."
+                message = msg("error.auth_not_completed")
             else:
                 message = outcome.message
             self._set_state(ServiceState.STOPPED)
@@ -804,7 +925,7 @@ class MainWindow(QMainWindow):
             self._refresh_service_ui()
             return
         self._passive_refresh_enabled = True
-        self._set_message("Serviço iniciado. Carregando redes…", "info", 0)
+        self._set_message(msg("message.service_started"), "info", 0)
         self._waiting_for_running = True
         self._wait_for_service(attempts_left=25)
 
@@ -814,7 +935,7 @@ class MainWindow(QMainWindow):
         if attempts_left <= 0:
             self._waiting_for_running = False
             self._set_state(ServiceState.STOPPED)
-            self._start_error = "O serviço não ficou pronto a tempo."
+            self._start_error = msg("error.service_start_timeout")
             self._set_message("", "info", 0)
             self._refresh_service_ui()
             return
@@ -850,7 +971,7 @@ class MainWindow(QMainWindow):
         try:
             argv = list_networks_command(self._tools, interactive=interactive)
         except MissingToolError as exc:
-            self._set_network_failure(str(exc))
+            self._set_network_failure(exc.localized)
             return
         self._loading_networks = True
         if not self._networks_loaded:
@@ -879,11 +1000,9 @@ class MainWindow(QMainWindow):
             outcome = interpret_failure(code, stdout, stderr)
             if outcome.error_kind is ErrorKind.AUTH:
                 self._passive_refresh_enabled = False
-                message = (
-                    "Autenticação não concluída. Clique em Atualizar para tentar novamente."
-                )
+                message = msg("error.auth_refresh")
             elif outcome.error_kind is ErrorKind.SERVICE:
-                message = "O serviço do ZeroTier não está em execução."
+                message = msg("error.service_not_running")
                 self._query_service()
             else:
                 message = outcome.message
@@ -892,7 +1011,7 @@ class MainWindow(QMainWindow):
         try:
             networks = parse_networks(stdout)
         except NetworkParseError as exc:
-            self._set_network_failure(str(exc))
+            self._set_network_failure(exc.localized)
             return
         self._networks = networks
         self._networks_loaded = True
@@ -902,7 +1021,7 @@ class MainWindow(QMainWindow):
             on_success()
         self._refresh_service_ui()
 
-    def _set_network_failure(self, message: str) -> None:
+    def _set_network_failure(self, message: TextValue) -> None:
         self._loading_networks = False
         if self._networks_loaded:
             self._set_message(message, "error", 0)
@@ -940,7 +1059,7 @@ class MainWindow(QMainWindow):
                     self._passive_refresh_enabled = False
                     if self._service_state is ServiceState.RUNNING:
                         self._set_message(
-                            "Sessão de administrador expirada. Clique em Atualizar para consultar as redes novamente.",
+                            msg("message.admin_session_expired"),
                             "info",
                             0,
                         )
@@ -969,7 +1088,7 @@ class MainWindow(QMainWindow):
         self._refresh_networks(
             interactive=True,
             on_success=lambda: self._set_message(
-                "Redes atualizadas.", "success", 4000
+                msg("message.networks_refreshed"), "success", 4000
             ),
         )
 
@@ -981,16 +1100,16 @@ class MainWindow(QMainWindow):
         try:
             network_id = normalize_network_id(self.network_input.text())
         except InvalidNetworkId as exc:
-            self._show_join_error(str(exc))
+            self._show_join_error(exc.localized)
             self.network_input.setFocus()
             return
         if any(network.id == network_id for network in self._networks):
-            self._show_join_error("Esta rede já está listada nas redes conectadas.")
+            self._show_join_error(msg("error.network_already_listed"))
             return
         try:
             argv = join_network_command(self._tools, network_id, interactive=True)
         except MissingToolError as exc:
-            self._show_join_error(str(exc))
+            self._show_join_error(exc.localized)
             return
         self._hide_join_error()
         self._joining = True
@@ -1005,9 +1124,9 @@ class MainWindow(QMainWindow):
         if not outcome.ok:
             if outcome.error_kind is ErrorKind.AUTH:
                 self._passive_refresh_enabled = False
-                message = "Autenticação não concluída. Tente novamente."
+                message = msg("error.auth_not_completed")
             elif outcome.error_kind is ErrorKind.SERVICE:
-                message = "O serviço do ZeroTier não está em execução."
+                message = msg("error.service_not_running")
                 self._query_service()
             else:
                 message = outcome.message
@@ -1018,7 +1137,7 @@ class MainWindow(QMainWindow):
         if network_id:
             self.network_input.clear()
         self._set_message(
-            "Solicitação de conexão enviada. A rede pode levar alguns segundos para aparecer como conectada.",
+            msg("message.join_requested"),
             "success",
             8000,
         )
@@ -1028,16 +1147,18 @@ class MainWindow(QMainWindow):
         if self._op_in_progress or self._service_state is not ServiceState.RUNNING:
             return
         box = QMessageBox(self)
-        box.setWindowTitle("Desconectar rede")
+        box.setWindowTitle(i18n.t("disconnect.title"))
         box.setIcon(QMessageBox.Icon.Question)
-        box.setText(f"Desconectar a rede “{network.display_name}”?")
+        box.setText(i18n.t("disconnect.text", name=network.display_name))
         box.setInformativeText(
-            f"ID: {network.id}\n\nVocê deixará de acessar os recursos desta rede neste dispositivo."
+            i18n.t("disconnect.informative", id=network.id)
         )
         disconnect_button = box.addButton(
-            "Desconectar", QMessageBox.ButtonRole.DestructiveRole
+            i18n.t("action.disconnect"), QMessageBox.ButtonRole.DestructiveRole
         )
-        cancel_button = box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        cancel_button = box.addButton(
+            i18n.t("action.cancel"), QMessageBox.ButtonRole.RejectRole
+        )
         box.setDefaultButton(cancel_button)
         box.setEscapeButton(cancel_button)
         box.exec()
@@ -1048,7 +1169,7 @@ class MainWindow(QMainWindow):
         try:
             argv = leave_network_command(self._tools, network.id, interactive=True)
         except MissingToolError as exc:
-            self._set_message(str(exc), "error", 0)
+            self._set_message(exc.localized, "error", 0)
             return
         self._run_main(argv, self._on_leave_finished, interactive=True)
 
@@ -1057,28 +1178,32 @@ class MainWindow(QMainWindow):
         if not outcome.ok:
             if outcome.error_kind is ErrorKind.AUTH:
                 self._passive_refresh_enabled = False
-                message = "Autenticação não concluída. Tente novamente."
+                message = msg("error.auth_not_completed")
             elif outcome.error_kind is ErrorKind.SERVICE:
-                message = "O serviço do ZeroTier não está em execução."
+                message = msg("error.service_not_running")
                 self._query_service()
             else:
                 message = outcome.message
             self._set_message(message, "error", 0)
             return
         self._passive_refresh_enabled = True
-        self._set_message("Rede desconectada.", "success", 5000)
+        self._set_message(msg("action_result.leave"), "success", 5000)
         self._refresh_networks(interactive=True)
 
     # ---------------------------------------------------------- mensagens
 
-    def _set_message(self, text: str, tone: str = "info", timeout_ms: int = 0) -> None:
+    def _set_message(
+        self, text: TextValue | None, tone: str = "info", timeout_ms: int = 0
+    ) -> None:
         self._message_serial += 1
         serial = self._message_serial
+        self._message_text = text or None
+        self._message_tone = tone
         if not text:
             self.message_label.hide()
             self.message_label.setText("")
             return
-        self.message_label.setText(text)
+        self.message_label.setText(display_text(text))
         if self.message_label.property("tone") != tone:
             self.message_label.setProperty("tone", tone)
             repolish(self.message_label)

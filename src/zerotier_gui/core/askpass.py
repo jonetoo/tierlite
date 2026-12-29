@@ -34,6 +34,7 @@ _PASSTHROUGH_ENV = (
     "LANG",
     "LC_ALL",
     "LC_MESSAGES",
+    "ZEROTIER_GUI_LANG",
     "ZEROTIER_GUI_THEME",
 )
 
@@ -67,11 +68,20 @@ def cleanup_stale_askpass_files(base: Path, suffix: str) -> None:
 class AskpassHelper:
     """Gera sob demanda um script temporário que abre o diálogo de senha."""
 
-    def __init__(self) -> None:
+    def __init__(self, language: str | None = None) -> None:
         self._wrapper: Path | None = None
         self._base_dir: Path | None = None
         self._owned_dir = False
         self._socket_path: str | None = None
+        self._language = language
+
+    def _discard_wrapper(self) -> None:
+        wrapper, self._wrapper = self._wrapper, None
+        if wrapper is not None:
+            try:
+                wrapper.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def set_socket_path(self, path: str | None) -> None:
         """Define o socket do servidor de askpass; regenera o wrapper se mudar."""
@@ -79,12 +89,15 @@ class AskpassHelper:
         if path == self._socket_path:
             return
         self._socket_path = path
-        wrapper, self._wrapper = self._wrapper, None
-        if wrapper is not None:
-            try:
-                wrapper.unlink(missing_ok=True)
-            except OSError:
-                pass
+        self._discard_wrapper()
+
+    def set_language(self, language: str | None) -> None:
+        """Define o idioma usado no fallback do wrapper; regenera se mudar."""
+
+        if language == self._language:
+            return
+        self._language = language
+        self._discard_wrapper()
 
     def ensure(self) -> Path:
         if self._wrapper is not None and self._wrapper.exists():
@@ -110,6 +123,10 @@ class AskpassHelper:
             value = os.environ.get(key)
             if value is not None:
                 lines.append(f"export {key}={shlex.quote(value)}")
+        if self._language:
+            lines.append(
+                f"export ZEROTIER_GUI_LANG={shlex.quote(self._language)}"
+            )
         if self._socket_path:
             lines.append(
                 f"export ZEROTIER_GUI_ASKPASS_SOCKET={shlex.quote(self._socket_path)}"
@@ -141,12 +158,7 @@ class AskpassHelper:
         return env
 
     def cleanup(self) -> None:
-        wrapper, self._wrapper = self._wrapper, None
-        if wrapper is not None:
-            try:
-                wrapper.unlink(missing_ok=True)
-            except OSError:
-                pass
+        self._discard_wrapper()
         base, self._base_dir = self._base_dir, None
         if self._owned_dir and base is not None:
             try:

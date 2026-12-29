@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("ZEROTIER_GUI_THEME", "light")
+os.environ["ZEROTIER_GUI_LANG"] = "pt_BR"
 
 try:
     from PySide6.QtCore import QEventLoop, QTimer
@@ -325,6 +326,13 @@ class UIFlowTests(unittest.TestCase):
         self._askpass_timer = timer
         self._askpass_fallback = fallback
 
+    def test_external_tools_run_in_c_locale(self) -> None:
+        os.environ["LANGUAGE"] = "pt_BR"
+        env = self.win._base_env()
+        os.environ.pop("LANGUAGE", None)
+        self.assertEqual(env["LC_ALL"], "C")
+        self.assertNotIn("LANGUAGE", env)
+
     def test_detects_stopped_service_on_startup(self) -> None:
         self.assertTrue(
             self._wait_until(
@@ -584,6 +592,122 @@ class UIFlowTests(unittest.TestCase):
         self.assertTrue(self.win.banner.isVisible())
         self.assertFalse(self.win.network_input.isEnabled())
         self.assertIn("Serviço parado", self._placeholder_titles())
+
+    def test_language_menu_switches_live_and_persists_with_theme(self) -> None:
+        from zerotier_gui.core import i18n, preferences
+
+        config_dir = Path(self._tmp.name) / "xdg-config-language"
+        old_xdg = os.environ.get("XDG_CONFIG_HOME")
+        old_lc_all = os.environ.get("LC_ALL")
+        os.environ["XDG_CONFIG_HOME"] = str(config_dir)
+
+        def restore() -> None:
+            for key, old in (
+                ("XDG_CONFIG_HOME", old_xdg),
+                ("LC_ALL", old_lc_all),
+            ):
+                if old is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = old
+            i18n.set_language("pt_BR")
+
+        self.addCleanup(restore)
+
+        self.assertTrue(
+            self._wait_until(
+                lambda: self.win._service_state is ServiceState.STOPPED
+                and not self.win._initializing
+            )
+        )
+        self.win._theme_mode = "system"
+        self.win._update_theme_button()
+        self.assertEqual(self.win.language_button.text(), "PT ▾")
+        self.assertEqual(self.win.service_pill.text(), "Serviço parado")
+        self.assertEqual(self.win.theme_button.text(), "Tema: Sistema")
+        self.assertEqual(
+            self.win.subtitle_label.text(), "Controle simples das suas redes"
+        )
+        self.assertEqual(
+            self.win.network_input.placeholderText(), "Ex.: 8056c2e21c000001"
+        )
+        self.assertEqual(
+            [self.win._language_actions[key].text() for key in ("pt_BR", "en", "es")],
+            ["Português (Brasil)", "English", "Español"],
+        )
+        self.assertTrue(self.win._language_actions["pt_BR"].isChecked())
+        self.assertFalse(self.win._language_auto_action.isChecked())
+        self.assertEqual(
+            self.win._language_auto_action.text(), "Automático (sistema)"
+        )
+
+        self._start_service()
+        self.win.network_input.setText("1234")
+        self.win.connect_button.click()
+        self.assertTrue(self.win.join_error.isVisible())
+        self.assertIn("16 caracteres", self.win.join_error.text())
+
+        preferences.save_theme_mode("dark")
+        self.win._language_actions["en"].trigger()
+        self.assertEqual(self.win.language_button.text(), "EN ▾")
+        self.assertEqual(self.win.service_pill.text(), "Service running")
+        self.assertEqual(self.win.theme_button.text(), "Theme: System")
+        self.assertEqual(
+            self.win.subtitle_label.text(), "Simple control of your networks"
+        )
+        self.assertEqual(self.win.join_title_label.text(), "Connect to a network")
+        self.assertEqual(self.win.connect_button.text(), "Connect")
+        self.assertEqual(self.win.refresh_button.text(), "Refresh")
+        self.assertEqual(
+            self.win.join_error.text(),
+            "The network ID must be exactly 16 hexadecimal characters (0-9, a-f).",
+        )
+        self.assertEqual(
+            self.win._language_auto_action.text(), "Automatic (system)"
+        )
+        self.assertTrue(self.win._language_actions["en"].isChecked())
+        self.assertFalse(self.win._language_actions["pt_BR"].isChecked())
+        settings = (config_dir / "zerotier-gui" / "settings.ini").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("language = en", settings)
+        self.assertIn("theme = dark", settings)
+
+        self.win._language_actions["es"].trigger()
+        self.assertEqual(self.win.language_button.text(), "ES ▾")
+        self.assertEqual(self.win.service_pill.text(), "Servicio activo")
+        self.assertEqual(self.win.theme_button.text(), "Tema: Sistema")
+        self.assertEqual(self.win.connect_button.text(), "Conectar")
+        self.assertEqual(self.win.refresh_button.text(), "Actualizar")
+        self.assertIn(
+            "El ID de la red debe tener exactamente 16 caracteres",
+            self.win.join_error.text(),
+        )
+        self.assertEqual(
+            self.win._language_auto_action.text(), "Automático (sistema)"
+        )
+        settings = (config_dir / "zerotier-gui" / "settings.ini").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("language = es", settings)
+        self.assertIn("theme = dark", settings)
+
+        os.environ["LC_ALL"] = "es_ES.UTF-8"
+        self.win._language_auto_action.trigger()
+        self.assertEqual(self.win._language_mode, "system")
+        self.assertEqual(self.win.language_button.text(), "ES ▾")
+        self.assertTrue(self.win._language_auto_action.isChecked())
+        self.assertFalse(self.win._language_actions["es"].isChecked())
+        settings = (config_dir / "zerotier-gui" / "settings.ini").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("language = system", settings)
+        self.assertIn("theme = dark", settings)
+
+        os.environ["LC_ALL"] = "pt_BR.UTF-8"
+        self.win._language_auto_action.trigger()
+        self.assertEqual(self.win.language_button.text(), "PT ▾")
+        self.assertEqual(self.win.service_pill.text(), "Serviço ativo")
 
 
 if __name__ == "__main__":

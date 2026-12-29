@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+os.environ["ZEROTIER_GUI_LANG"] = "pt_BR"
 
 from zerotier_gui.core.askpass import AskpassHelper  # noqa: E402
 from zerotier_gui.core.askpass_client import (  # noqa: E402
@@ -74,6 +75,25 @@ class AskpassHelperTests(unittest.TestCase):
             )
             helper.cleanup()
             self.assertFalse(new_wrapper.exists())
+
+    def test_wrapper_exports_language_and_regenerates_on_change(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ztgui-askpass-") as tmp:
+            os.environ["XDG_RUNTIME_DIR"] = tmp
+            helper = AskpassHelper("pt_BR")
+            self.addCleanup(helper.cleanup)
+            wrapper = Path(helper.environment({})["SUDO_ASKPASS"])
+            script = wrapper.read_text(encoding="utf-8")
+            self.assertIn("export ZEROTIER_GUI_LANG=pt_BR", script)
+
+            helper.set_language("es")
+            new_wrapper = Path(helper.environment({})["SUDO_ASKPASS"])
+            self.assertEqual(new_wrapper, wrapper)
+            self.assertTrue(new_wrapper.exists())
+            self.assertIn(
+                "export ZEROTIER_GUI_LANG=es",
+                new_wrapper.read_text(encoding="utf-8"),
+            )
+            subprocess.run(["/bin/sh", "-n", str(new_wrapper)], check=True)
 
     def test_stale_files_of_dead_processes_are_removed(self) -> None:
         from zerotier_gui.core.askpass import cleanup_stale_askpass_files

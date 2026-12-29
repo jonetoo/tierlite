@@ -14,6 +14,9 @@ def create_application(argv: list[str] | None = None):
     from .paths import resource_path
     from .ui.theme import apply_app_theme
 
+    from .core import i18n
+
+    i18n.init_language()
     app = QApplication.instance()
     if app is None:
         app = QApplication(
@@ -36,8 +39,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args and args[0] == "--askpass":
         # Caminho leve: sem Qt, apenas conversa com o servidor do app principal.
+        from .core import i18n
+
+        i18n.init_language()
         prompt = (
-            args[1] if len(args) > 1 and args[1].strip() else "Senha de administrador:"
+            args[1]
+            if len(args) > 1 and args[1].strip()
+            else i18n.t("askpass.default_prompt")
         )
         from .core.askpass_client import (
             ASKPASS_SOCKET_ENV,
