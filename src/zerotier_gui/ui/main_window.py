@@ -1367,15 +1367,24 @@ class MainWindow(QMainWindow):
         if self._armed_remove_id is not None:
             event_type = event.type()
             if event_type == QEvent.Type.MouseButtonPress:
-                button = self._saved_remove_buttons.get(self._armed_remove_id)
-                inside = False
+                armed_id = self._armed_remove_id
+                button = self._saved_remove_buttons.get(armed_id)
+                inside_widget = False
                 if button is not None and isinstance(watched, QWidget):
                     try:
-                        inside = watched is button or button.isAncestorOf(watched)
+                        inside_widget = watched is button or button.isAncestorOf(
+                            watched
+                        )
                     except RuntimeError:
-                        inside = False
-                if not inside:
-                    self._cancel_remove_confirmation()
+                        inside_widget = False
+                if not inside_widget:
+                    # Em cliques reais o evento chega primeiro à QWindow, antes
+                    # de ser entregue ao botão. Verifica depois se o botão
+                    # armado ficou pressionado para não cancelar o 2º clique.
+                    QTimer.singleShot(
+                        0,
+                        lambda sid=armed_id: self._cancel_remove_after_press(sid),
+                    )
             elif (
                 event_type == QEvent.Type.KeyPress
                 and event.key() == Qt.Key.Key_Escape
@@ -1383,6 +1392,18 @@ class MainWindow(QMainWindow):
                 self._cancel_remove_confirmation()
                 return True
         return super().eventFilter(watched, event)
+
+    def _cancel_remove_after_press(self, armed_id: str) -> None:
+        if self._closing or self._armed_remove_id != armed_id:
+            return
+        button = self._saved_remove_buttons.get(armed_id)
+        if button is not None:
+            try:
+                if button.isDown():
+                    return
+            except RuntimeError:
+                pass
+        self._cancel_remove_confirmation()
 
     def _on_leave_clicked(self, network: Network) -> None:
         if self._op_in_progress or self._service_state is not ServiceState.RUNNING:

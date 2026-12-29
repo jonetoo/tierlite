@@ -289,6 +289,28 @@ class UIFlowTests(unittest.TestCase):
             for label in self.win.findChildren(QLabel, "savedTitle")
         ]
 
+    def _real_mouse_click(self, widget) -> None:
+        """Clica pela QWindow, como o evento real de mouse, com pausa entre press/release."""
+
+        window = self.win.windowHandle()
+        self.assertIsNotNone(window)
+        pos = widget.mapTo(self.win, widget.rect().center())
+        QTest.mousePress(
+            window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            pos,
+        )
+        # Mantém pressionado por tempo suficiente para o timer diferido executar.
+        QTest.qWait(10)
+        QTest.mouseRelease(
+            window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            pos,
+        )
+        self.app.processEvents()
+
     def _schedule_modal_click(self, text: str) -> None:
         timer = QTimer(self.win)
         timer.setInterval(25)
@@ -902,8 +924,8 @@ class UIFlowTests(unittest.TestCase):
         self.assertEqual(remove_button.text(), "Remover")
         self.assertFalse(bool(remove_button.property("armed")))
 
-        # Primeiro clique apenas arma a confirmação.
-        remove_button.click()
+        # Primeiro clique real apenas arma a confirmação.
+        self._real_mouse_click(remove_button)
         self.assertEqual(self.win._armed_remove_id, network_id)
         self.assertEqual(remove_button.text(), "Confirmar remoção?")
         self.assertTrue(bool(remove_button.property("armed")))
@@ -923,19 +945,18 @@ class UIFlowTests(unittest.TestCase):
         self.assertEqual(len(self.win._saved_servers), 1)
 
         # Clicar fora também cancela.
-        remove_button.click()
+        self._real_mouse_click(remove_button)
         self.assertEqual(self.win._armed_remove_id, network_id)
-        QTest.mouseClick(self.win.network_input, Qt.MouseButton.LeftButton)
-        self.app.processEvents()
+        self._real_mouse_click(self.win.network_input)
         self.assertIsNone(self.win._armed_remove_id)
         self.assertEqual(remove_button.text(), "Remover")
         self.assertEqual(len(self.win._saved_servers), 1)
 
-        # Dois cliques removem apenas dos salvos, sem desconectar a rede ativa.
-        remove_button.click()
+        # Dois cliques reais removem apenas dos salvos, sem desconectar a rede ativa.
+        self._real_mouse_click(remove_button)
         self.assertEqual(len(self.win._saved_servers), 1)
-        remove_button.click()
-        self.app.processEvents()
+        self.assertEqual(remove_button.text(), "Confirmar remoção?")
+        self._real_mouse_click(remove_button)
         self.assertEqual(self.win._saved_servers, [])
         self.assertEqual(self._stored_saved_servers(), [])
         self.assertEqual(len(self.win._disconnect_buttons), 1)
