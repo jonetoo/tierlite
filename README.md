@@ -1,4 +1,4 @@
-# TierLite
+# TierLite — ZeroTier GUI for Linux
 
 A **simple, fast and native graphical interface** for managing ZeroTier One on Linux.
 
