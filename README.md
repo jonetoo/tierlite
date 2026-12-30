@@ -169,5 +169,6 @@ This project is distributed under the **MIT** license. See [`LICENSE`](LICENSE) 
 
 If you find this project useful, consider supporting its development.
 
+- **Give it a star**; this helps other Linux users find it.
 - **Bitcoin**: bc1qkwcjtehpxcemyxctvqw39s3nt9eww20pkersqp
 - **Pix**: f998f89a-435d-4b40-a4b8-a90acd36a0b3
