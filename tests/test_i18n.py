@@ -13,8 +13,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from zerotier_gui.core import i18n, preferences  # noqa: E402
-from zerotier_gui.core.zerotier import (  # noqa: E402
+from tierlite.core import i18n, preferences  # noqa: E402
+from tierlite.core.zerotier import (  # noqa: E402
     SUDO_PROMPT,
     InvalidNetworkId,
     Network,
@@ -25,7 +25,7 @@ from zerotier_gui.core.zerotier import (  # noqa: E402
 try:
     from PySide6.QtWidgets import QApplication
 
-    from zerotier_gui.ui.askpass import AskpassDialog, _dialog_message
+    from tierlite.ui.askpass import AskpassDialog, _dialog_message
 
     HAS_QT = True
 except ImportError:  # pragma: no cover - ambiente sem PySide6
@@ -40,6 +40,8 @@ class I18nTestBase(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         os.environ["XDG_CONFIG_HOME"] = self._tmp.name
         for key in (
+            "TIERLITE_LANG",
+            "TIERLITE_THEME",
             "ZEROTIER_GUI_LANG",
             "ZEROTIER_GUI_THEME",
             "LC_ALL",
@@ -159,16 +161,22 @@ class LanguageDetectionTests(I18nTestBase):
         self.assertEqual(i18n.initial_language_mode(), "en")
         self.assertEqual(i18n.initial_language(), "en")
 
-        os.environ["ZEROTIER_GUI_LANG"] = "pt"
+        os.environ["TIERLITE_LANG"] = "pt"
         self.assertEqual(i18n.initial_language_mode(), "pt_BR")
         self.assertEqual(i18n.initial_language(), "pt_BR")
 
-        os.environ["ZEROTIER_GUI_LANG"] = "invalid"
+        os.environ["TIERLITE_LANG"] = "invalid"
         self.assertEqual(i18n.initial_language_mode(), "en")
 
-        os.environ["ZEROTIER_GUI_LANG"] = "system"
+        os.environ["TIERLITE_LANG"] = "system"
         self.assertEqual(i18n.initial_language_mode(), "system")
         self.assertEqual(i18n.initial_language(), "es")
+
+    def test_legacy_language_env_is_fallback_and_new_value_wins(self) -> None:
+        os.environ["ZEROTIER_GUI_LANG"] = "es"
+        self.assertEqual(i18n.initial_language_mode(), "es")
+        os.environ["TIERLITE_LANG"] = "pt"
+        self.assertEqual(i18n.initial_language_mode(), "pt_BR")
 
     def test_language_and_theme_preferences_do_not_overwrite_each_other(self) -> None:
         preferences.save_theme_mode("dark")
@@ -255,7 +263,7 @@ class LocalizedTextTests(I18nTestBase):
 class AskpassI18nTests(I18nTestBase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.app = QApplication.instance() or QApplication(["zerotier-gui-test"])
+        cls.app = QApplication.instance() or QApplication(["tierlite-test"])
 
     def test_askpass_dialog_texts_and_live_retranslate(self) -> None:
         i18n.set_language("pt_BR")

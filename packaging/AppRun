@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 HERE="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
-exec "$HERE/usr/lib/zerotier-gui/zerotier-gui" "$@"
+exec "$HERE/usr/lib/tierlite/tierlite" "$@"

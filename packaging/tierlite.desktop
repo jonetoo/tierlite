@@ -1,15 +1,15 @@
 [Desktop Entry]
 Type=Application
-Name=ZeroTier
+Name=TierLite
 Comment=Simple ZeroTier network control
 Comment[pt_BR]=Controle simples de redes ZeroTier
 Comment[es]=Control simple de redes ZeroTier
-Exec=zerotier-gui
-Icon=zerotier-gui
+Exec=tierlite
+Icon=tierlite
 Terminal=false
 Categories=Network;System;
 Keywords=zerotier;vpn;network;rede;red;
 Keywords[pt_BR]=zerotier;vpn;rede;
 Keywords[es]=zerotier;vpn;red;
 StartupNotify=true
-StartupWMClass=zerotier-gui
+StartupWMClass=tierlite

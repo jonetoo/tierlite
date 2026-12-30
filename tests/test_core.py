@@ -8,10 +8,10 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-os.environ["ZEROTIER_GUI_LANG"] = "pt_BR"
+os.environ["TIERLITE_LANG"] = "pt_BR"
 
-from zerotier_gui.core import i18n  # noqa: E402
-from zerotier_gui.core.zerotier import (  # noqa: E402
+from tierlite.core import i18n  # noqa: E402
+from tierlite.core.zerotier import (  # noqa: E402
     SUDO_PROMPT,
     CommandOutcome,
     ErrorKind,

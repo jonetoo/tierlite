@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("ZEROTIER_GUI_THEME", "light")
-os.environ["ZEROTIER_GUI_LANG"] = "pt_BR"
+os.environ.setdefault("TIERLITE_THEME", "light")
+os.environ["TIERLITE_LANG"] = "pt_BR"
 
 try:
     from PySide6.QtCore import QEventLoop, QTimer, Qt
@@ -32,11 +32,11 @@ except ImportError:  # pragma: no cover - ambiente sem PySide6
     HAS_QT = False
 
 if HAS_QT:
-    from zerotier_gui.app import create_application
-    from zerotier_gui.core.servers import SavedServer, save_servers
-    from zerotier_gui.core.zerotier import ServiceState, Tools
-    from zerotier_gui.ui.askpass import AskpassDialog
-    from zerotier_gui.ui.main_window import MainWindow
+    from tierlite.app import create_application
+    from tierlite.core.servers import SavedServer, save_servers
+    from tierlite.core.zerotier import ServiceState, Tools
+    from tierlite.ui.askpass import AskpassDialog
+    from tierlite.ui.main_window import MainWindow
 
 FAKE_SYSTEMCTL = """#!/usr/bin/env python3
 import os, sys
@@ -171,7 +171,7 @@ def _write_executable(path: Path, content: str) -> None:
 class UIFlowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.app = create_application(["zerotier-gui-test"])
+        cls.app = create_application(["tierlite-test"])
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="ztgui-test-")
@@ -275,7 +275,7 @@ class UIFlowTests(unittest.TestCase):
         )
 
     def _saved_servers_path(self) -> Path:
-        return Path(os.environ["XDG_CONFIG_HOME"]) / "zerotier-gui" / "servers.json"
+        return Path(os.environ["XDG_CONFIG_HOME"]) / "tierlite" / "servers.json"
 
     def _stored_saved_servers(self) -> list[dict[str, str]]:
         path = self._saved_servers_path()
@@ -542,19 +542,19 @@ class UIFlowTests(unittest.TestCase):
 
         from PySide6.QtGui import QPalette
 
-        from zerotier_gui.core import preferences
-        from zerotier_gui.ui import theme as theme_module
+        from tierlite.core import preferences
+        from tierlite.ui import theme as theme_module
 
         config_dir = Path(self._tmp.name) / "xdg-config"
         old_xdg = os.environ.get("XDG_CONFIG_HOME")
-        old_theme = os.environ.get("ZEROTIER_GUI_THEME")
+        old_theme = os.environ.get("TIERLITE_THEME")
         os.environ["XDG_CONFIG_HOME"] = str(config_dir)
-        os.environ.pop("ZEROTIER_GUI_THEME", None)
+        os.environ.pop("TIERLITE_THEME", None)
 
         def restore() -> None:
             for key, old in (
                 ("XDG_CONFIG_HOME", old_xdg),
-                ("ZEROTIER_GUI_THEME", old_theme),
+                ("TIERLITE_THEME", old_theme),
             ):
                 if old is None:
                     os.environ.pop(key, None)
@@ -579,7 +579,7 @@ class UIFlowTests(unittest.TestCase):
             self.assertEqual(self.win.theme_button.text(), "Tema: Claro")
             self.assertFalse(self.win._theme_is_dark)
             self.assertEqual(preferences.load_theme_mode(), "light")
-            settings_file = config_dir / "zerotier-gui" / "settings.ini"
+            settings_file = config_dir / "tierlite" / "settings.ini"
             self.assertEqual(preferences.settings_path(), settings_file)
             self.assertIn("theme = light", settings_file.read_text(encoding="utf-8"))
 
@@ -649,7 +649,7 @@ class UIFlowTests(unittest.TestCase):
         self.assertIn("Serviço parado", self._placeholder_titles())
 
     def test_language_menu_switches_live_and_persists_with_theme(self) -> None:
-        from zerotier_gui.core import i18n, preferences
+        from tierlite.core import i18n, preferences
 
         config_dir = Path(self._tmp.name) / "xdg-config-language"
         old_xdg = os.environ.get("XDG_CONFIG_HOME")
@@ -722,7 +722,7 @@ class UIFlowTests(unittest.TestCase):
         )
         self.assertTrue(self.win._language_actions["en"].isChecked())
         self.assertFalse(self.win._language_actions["pt_BR"].isChecked())
-        settings = (config_dir / "zerotier-gui" / "settings.ini").read_text(
+        settings = (config_dir / "tierlite" / "settings.ini").read_text(
             encoding="utf-8"
         )
         self.assertIn("language = en", settings)
@@ -741,7 +741,7 @@ class UIFlowTests(unittest.TestCase):
         self.assertEqual(
             self.win._language_auto_action.text(), "Automático (sistema)"
         )
-        settings = (config_dir / "zerotier-gui" / "settings.ini").read_text(
+        settings = (config_dir / "tierlite" / "settings.ini").read_text(
             encoding="utf-8"
         )
         self.assertIn("language = es", settings)
@@ -753,7 +753,7 @@ class UIFlowTests(unittest.TestCase):
         self.assertEqual(self.win.language_button.text(), "ES ▾")
         self.assertTrue(self.win._language_auto_action.isChecked())
         self.assertFalse(self.win._language_actions["es"].isChecked())
-        settings = (config_dir / "zerotier-gui" / "settings.ini").read_text(
+        settings = (config_dir / "tierlite" / "settings.ini").read_text(
             encoding="utf-8"
         )
         self.assertIn("language = system", settings)
@@ -763,6 +763,20 @@ class UIFlowTests(unittest.TestCase):
         self.win._language_auto_action.trigger()
         self.assertEqual(self.win.language_button.text(), "PT ▾")
         self.assertEqual(self.win.service_pill.text(), "Serviço ativo")
+
+    def test_branding_uses_tierlite_and_keeps_service_name(self) -> None:
+        from tierlite.core import i18n
+
+        app = QApplication.instance()
+        self.assertIsNotNone(app)
+        self.assertEqual(self.win.windowTitle(), "TierLite")
+        title = self.win.findChild(QLabel, "appTitle")
+        self.assertIsNotNone(title)
+        self.assertEqual(title.text(), "TierLite")
+        self.assertEqual(app.applicationName(), "TierLite")
+        self.assertEqual(app.applicationDisplayName(), "TierLite")
+        self.assertEqual(app.desktopFileName(), "tierlite")
+        self.assertIn("ZeroTier", i18n.t("banner.service_stopped"))
 
     def test_manual_join_saves_server_and_saved_connect_reorders(self) -> None:
         self._start_service()

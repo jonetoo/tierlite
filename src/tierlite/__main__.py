@@ -1,4 +1,4 @@
-"""Permite executar com ``python -m zerotier_gui``."""
+"""Permite executar com ``python -m tierlite``."""
 
 from .app import main
 

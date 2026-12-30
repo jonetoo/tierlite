@@ -1,4 +1,4 @@
-"""Janela principal do ZeroTier GUI."""
+"""Janela principal do TierLite."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import APP_NAME
 from ..core import i18n
 from ..core.askpass import AskpassHelper
 from ..core.askpass_server import AskpassServer
@@ -143,7 +144,7 @@ class MainWindow(QMainWindow):
         self._message_text: TextValue | None = None
         self._message_tone = "info"
 
-        self.setWindowTitle("ZeroTier")
+        self.setWindowTitle(APP_NAME)
         self.setMinimumSize(720, 580)
         self.resize(800, 680)
         icon_path = resource_path("icon.png")
@@ -212,7 +213,7 @@ class MainWindow(QMainWindow):
             icon_label.setFixedSize(42, 42)
         title_box = QVBoxLayout()
         title_box.setSpacing(1)
-        title = QLabel("ZeroTier")
+        title = QLabel(APP_NAME)
         title.setObjectName("appTitle")
         self.subtitle_label = QLabel("")
         self.subtitle_label.setObjectName("appSubtitle")

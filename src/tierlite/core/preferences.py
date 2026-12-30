@@ -4,7 +4,16 @@ from __future__ import annotations
 
 import configparser
 import os
+import tempfile
 from pathlib import Path
+
+APP_DIR_NAME = "tierlite"
+LEGACY_APP_DIR_NAME = "zerotier-gui"
+LANGUAGE_ENV = "TIERLITE_LANG"
+LEGACY_LANGUAGE_ENV = "ZEROTIER_GUI_LANG"
+THEME_ENV = "TIERLITE_THEME"
+LEGACY_THEME_ENV = "ZEROTIER_GUI_THEME"
+_MIGRATED_FILES = ("settings.ini", "servers.json")
 
 THEME_MODES = ("system", "light", "dark")
 THEME_LABELS = {"system": "Sistema", "light": "Claro", "dark": "Escuro"}
@@ -38,10 +47,39 @@ def next_theme_mode(mode: str) -> str:
         return "system"
 
 
+def _migrate_legacy_config(base: Path, target: Path) -> None:
+    legacy = base / LEGACY_APP_DIR_NAME
+    if not legacy.is_dir():
+        return
+    for name in _MIGRATED_FILES:
+        source = legacy / name
+        destination = target / name
+        if destination.exists() or not source.is_file():
+            continue
+        try:
+            target.mkdir(mode=0o700, parents=True, exist_ok=True)
+            data = source.read_bytes()
+            fd, temp_name = tempfile.mkstemp(prefix=f".{name}.", dir=target)
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(data)
+                os.chmod(temp_name, 0o600)
+                os.replace(temp_name, destination)
+            except OSError:
+                try:
+                    os.unlink(temp_name)
+                except OSError:
+                    pass
+        except OSError:
+            continue
+
+
 def config_dir() -> Path:
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     base = Path(xdg) if xdg else Path.home() / ".config"
-    return base / "zerotier-gui"
+    target = base / APP_DIR_NAME
+    _migrate_legacy_config(base, target)
+    return target
 
 
 def settings_path() -> Path:
@@ -79,8 +117,20 @@ def _write_option(option: str, value: str) -> None:
         pass
 
 
+def _env_with_legacy(primary: str, legacy: str) -> str | None:
+    for key in (primary, legacy):
+        value = os.environ.get(key)
+        if value is not None and value.strip():
+            return value
+    return None
+
+
+def env_language_value() -> str | None:
+    return _env_with_legacy(LANGUAGE_ENV, LEGACY_LANGUAGE_ENV)
+
+
 def env_theme_mode() -> str | None:
-    return parse_theme_mode(os.environ.get("ZEROTIER_GUI_THEME"))
+    return parse_theme_mode(_env_with_legacy(THEME_ENV, LEGACY_THEME_ENV))
 
 
 def load_theme_mode() -> str:
@@ -95,7 +145,7 @@ def save_theme_mode(mode: str) -> None:
 
 
 def initial_theme_mode() -> str:
-    """Modo inicial: ``ZEROTIER_GUI_THEME`` tem prioridade sobre o salvo."""
+    """Modo inicial: ``TIERLITE_THEME`` tem prioridade sobre o salvo."""
 
     return env_theme_mode() or load_theme_mode()
 

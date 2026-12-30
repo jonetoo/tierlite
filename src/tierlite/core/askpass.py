@@ -34,6 +34,8 @@ _PASSTHROUGH_ENV = (
     "LANG",
     "LC_ALL",
     "LC_MESSAGES",
+    "TIERLITE_LANG",
+    "TIERLITE_THEME",
     "ZEROTIER_GUI_LANG",
     "ZEROTIER_GUI_THEME",
 )
@@ -105,14 +107,14 @@ class AskpassHelper:
 
         runtime = os.environ.get("XDG_RUNTIME_DIR")
         if runtime and Path(runtime).is_dir():
-            base = Path(runtime) / "zerotier-gui"
+            base = Path(runtime) / "tierlite"
             base.mkdir(mode=0o700, parents=True, exist_ok=True)
             try:
                 os.chmod(base, 0o700)
             except OSError:
                 pass
         else:
-            base = Path(tempfile.mkdtemp(prefix="zerotier-gui-"))
+            base = Path(tempfile.mkdtemp(prefix="tierlite-"))
             self._owned_dir = True
         cleanup_stale_askpass_files(base, ".sh")
         self._base_dir = base
@@ -125,21 +127,21 @@ class AskpassHelper:
                 lines.append(f"export {key}={shlex.quote(value)}")
         if self._language:
             lines.append(
-                f"export ZEROTIER_GUI_LANG={shlex.quote(self._language)}"
+                f"export TIERLITE_LANG={shlex.quote(self._language)}"
             )
         if self._socket_path:
             lines.append(
-                f"export ZEROTIER_GUI_ASKPASS_SOCKET={shlex.quote(self._socket_path)}"
+                f"export TIERLITE_ASKPASS_SOCKET={shlex.quote(self._socket_path)}"
             )
         else:
-            lines.append("unset ZEROTIER_GUI_ASKPASS_SOCKET")
+            lines.append("unset TIERLITE_ASKPASS_SOCKET")
 
         if getattr(sys, "frozen", False):
             exec_parts = [sys.executable, "--askpass"]
         else:
             src_dir = str(Path(__file__).resolve().parents[2])
             lines.append(f"export PYTHONPATH={shlex.quote(src_dir)}")
-            exec_parts = [sys.executable, "-m", "zerotier_gui", "--askpass"]
+            exec_parts = [sys.executable, "-m", "tierlite", "--askpass"]
 
         command = " ".join(shlex.quote(part) for part in exec_parts)
         lines.append(f'exec {command} "$@"')

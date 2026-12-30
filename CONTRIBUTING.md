@@ -1,4 +1,4 @@
-# Contributing to ZeroTier GUI
+# Contributing to TierLite
 
 This document covers development, tests, build, release and implementation details. For end-user documentation, see [`README.md`](README.md).
 
@@ -7,15 +7,15 @@ This document covers development, tests, build, release and implementation detai
 ```
 .
 ├── .github/workflows/release.yml       # tests + build + release on v* tags
-├── dist/zerotier-gui-x86_64.AppImage   # generated package (ignored by git)
+├── dist/tierlite-x86_64.AppImage       # generated package (ignored by git)
 ├── scripts/build_appimage.sh           # full build (venv + PyInstaller + AppImage)
 ├── packaging/
-│   ├── zerotier_gui.spec               # PyInstaller spec (onedir)
+│   ├── tierlite.spec                   # PyInstaller spec (onedir)
 │   ├── launcher.py                     # PyInstaller entry point
 │   ├── AppRun                          # AppImage entry point
-│   ├── zerotier-gui.desktop            # freedesktop shortcut
-│   └── zerotier-gui.metainfo.xml       # AppStream metadata
-├── src/zerotier_gui/
+│   ├── tierlite.desktop                # freedesktop shortcut
+│   └── tierlite.metainfo.xml           # AppStream metadata
+├── src/tierlite/
 │   ├── app.py                          # QApplication, i18n init and entry point
 │   ├── paths.py                        # resource lookup (source/frozen)
 │   ├── core/
@@ -46,7 +46,7 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt -r requirements-build.txt
 
 # Run from source
-PYTHONPATH=src .venv/bin/python -m zerotier_gui
+PYTHONPATH=src .venv/bin/python -m tierlite
 
 # Tests (do not touch the real service or ask for a password)
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests -v
@@ -56,15 +56,16 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests -v
 
 The application uses a small in-repo Python catalog instead of Qt Linguist/`.qm` files:
 
-- `src/zerotier_gui/core/i18n.py` contains the `pt_BR`, `en` and `es` catalogs and the translation helpers (`t`, `msg`, `LocalizedText`).
+- `src/tierlite/core/i18n.py` contains the `pt_BR`, `en` and `es` catalogs and the translation helpers (`t`, `msg`, `LocalizedText`).
 - All catalogs must have the same keys and the same format placeholders; `tests/test_i18n.py` enforces this.
 - `LocalizedText` stores a key and parameters instead of a rendered string. Dynamic state in `MainWindow` (errors, messages, network labels) keeps `LocalizedText` values so switching languages updates existing text live, without restarting.
 - `core/zerotier.py` exceptions and `CommandOutcome.message` carry localized keys; external data (network names and raw `zerotier-cli` output) is not translated.
 - `SUDO_PROMPT` is intentionally stable because it is passed to `sudo -p`; only the friendly text shown in the graphical password dialog is localized.
-- The `SUDO_ASKPASS` wrapper exports the selected language as `ZEROTIER_GUI_LANG` so the standalone `--askpass` fallback uses the same language.
-- Settings are stored in `~/.config/zerotier-gui/settings.ini` under `[ui]` as `theme` and `language`. Saving one option preserves the other.
+- The `SUDO_ASKPASS` wrapper exports the selected language as `TIERLITE_LANG` so the standalone `--askpass` fallback uses the same language.
+- Settings are stored in `~/.config/tierlite/settings.ini` under `[ui]` as `theme` and `language`. Saving one option preserves the other.
+- On first access, `settings.ini` and `servers.json` from the legacy `~/.config/zerotier-gui` directory are copied to `~/.config/tierlite` when the destination files do not exist yet. The legacy directory is kept intact.
 
-Language detection order: `ZEROTIER_GUI_LANG` → saved `language` preference (default `system`) → system locale (`LC_ALL`/`LC_MESSAGES`/`LANG`: `pt*` → `pt_BR`, `es*` → `es`, otherwise `en`). The header menu offers **Automatic (system)** plus the three native language names.
+Language detection order: `TIERLITE_LANG` → saved `language` preference (default `system`) → system locale (`LC_ALL`/`LC_MESSAGES`/`LANG`: `pt*` → `pt_BR`, `es*` → `es`, otherwise `en`). The legacy `ZEROTIER_GUI_LANG` name is accepted only when `TIERLITE_LANG` is unset. The header menu offers **Automatic (system)** plus the three native language names.
 
 To add a new language:
 
@@ -75,10 +76,11 @@ To add a new language:
 
 ## Saved servers
 
-Networks joined manually through the application are saved in `~/.config/zerotier-gui/servers.json` (respecting `XDG_CONFIG_HOME`):
+Networks joined manually through the application are saved in `~/.config/tierlite/servers.json` (respecting `XDG_CONFIG_HOME`):
 
 - Each entry stores the normalized 16-character network ID, the last known name and an ISO 8601 UTC `last_used` timestamp; no password or `sudo` data is stored.
 - Writes are atomic (temporary file in the same directory + `os.replace`) and the file is written with mode `0600`.
+- Existing `servers.json` and `settings.ini` files from the legacy `~/.config/zerotier-gui` directory are migrated without overwriting destination files and with mode `0600`.
 - The list is ordered from most recently used to oldest and deduplicated by network ID. Invalid entries and corrupted files are ignored on load.
 - Only a successful manual join (from the network ID field or from a saved server row) adds or moves an entry to the top. Failed joins and pre-existing connected networks are not saved.
 - Names are refreshed from `listnetworks` results without changing the saved order.
@@ -90,7 +92,7 @@ Networks joined manually through the application are saved in `~/.config/zerotie
 
 Theme selection is saved in the same settings file. In **System** mode the detection layers, in order, are:
 
-1. `ZEROTIER_GUI_THEME` (if defined: `light`/`claro` or `dark`/`escuro`);
+1. `TIERLITE_THEME` (if defined: `light`/`claro` or `dark`/`escuro`); the legacy `ZEROTIER_GUI_THEME` name is accepted as a fallback;
 2. Qt/portal color scheme (`colorScheme`);
 3. GNOME `gsettings` (`org.gnome.desktop.interface color-scheme`, `prefer-dark`/`prefer-light` and `gtk-theme`);
 4. `GTK_THEME` and `gtk-3.0/settings.ini`/`gtk-4.0/settings.ini`;
@@ -120,10 +122,10 @@ The test suite runs offscreen and uses simulated `systemctl`, `zerotier-cli` and
 The script:
 
 1. Creates/reuses the `.venv` virtual environment and installs `requirements.txt` + `requirements-build.txt` (PySide6 and PyInstaller);
-2. Builds the executable with PyInstaller in `onedir` mode (`packaging/zerotier_gui.spec`);
+2. Builds the executable with PyInstaller in `onedir` mode (`packaging/tierlite.spec`);
 3. Assembles the `AppDir` with `AppRun`, `.desktop`, icons, metainfo and the executable;
 4. Downloads the continuous `appimagetool` (unless `APPIMAGETOOL` is set or a copy exists in `build/tools`), using `APPIMAGE_EXTRACT_AND_RUN=1` to work without FUSE;
-5. Generates `dist/zerotier-gui-x86_64.AppImage` and verifies `--version`.
+5. Generates `dist/tierlite-x86_64.AppImage` and verifies `--version`.
 
 Useful variables: `VENV=/path/to/venv`, `ARCH=x86_64`, `APPIMAGETOOL=/path/to/appimagetool`.
 
@@ -131,10 +133,10 @@ Useful variables: `VENV=/path/to/venv`, `ARCH=x86_64`, `APPIMAGETOOL=/path/to/ap
 
 The workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) runs on every `v*` tag (and manually via **Actions → Run workflow**): it installs dependencies on Ubuntu 22.04, runs the tests offscreen, builds the AppImage, creates the `.sha256` file and publishes both files in a **GitHub Release**.
 
-To publish a new version (for example `0.1.0` → `0.1.1`), update `src/zerotier_gui/__init__.py`, commit and push the tag:
+To publish a new version (for example `0.1.0` → `0.1.1`), update `src/tierlite/__init__.py`, commit and push the tag:
 
 ```bash
-git tag -a v0.1.1 -m "ZeroTier GUI 0.1.1"
+git tag -a v0.1.1 -m "TierLite 0.1.1"
 git push origin v0.1.1
 ```
 

@@ -12,14 +12,14 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from zerotier_gui.core import preferences  # noqa: E402
+from tierlite.core import preferences  # noqa: E402
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
     from PySide6.QtWidgets import QApplication
 
-    from zerotier_gui.ui import theme
+    from tierlite.ui import theme
 
     HAS_QT = True
 except ImportError:  # pragma: no cover - ambiente sem PySide6
@@ -33,6 +33,7 @@ class PreferencesTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(prefix="ztgui-prefs-")
         self.addCleanup(self._tmp.cleanup)
         os.environ["XDG_CONFIG_HOME"] = self._tmp.name
+        os.environ.pop("TIERLITE_THEME", None)
         os.environ.pop("ZEROTIER_GUI_THEME", None)
         self.base = Path(self._tmp.name)
 
@@ -45,7 +46,7 @@ class PreferencesTests(unittest.TestCase):
         self.assertEqual(preferences.initial_theme_mode(), "system")
         self.assertEqual(
             preferences.settings_path(),
-            self.base / "zerotier-gui" / "settings.ini",
+            self.base / "tierlite" / "settings.ini",
         )
 
     def test_save_and_load_roundtrip(self) -> None:
@@ -78,11 +79,35 @@ class PreferencesTests(unittest.TestCase):
 
     def test_env_override_beats_saved_mode(self) -> None:
         preferences.save_theme_mode("dark")
-        os.environ["ZEROTIER_GUI_THEME"] = "claro"
+        os.environ["TIERLITE_THEME"] = "claro"
         self.assertEqual(preferences.env_theme_mode(), "light")
         self.assertEqual(preferences.initial_theme_mode(), "light")
-        os.environ["ZEROTIER_GUI_THEME"] = "escuro"
+        os.environ["TIERLITE_THEME"] = "escuro"
         self.assertEqual(preferences.initial_theme_mode(), "dark")
+
+    def test_legacy_env_theme_is_fallback_and_new_value_wins(self) -> None:
+        os.environ["ZEROTIER_GUI_THEME"] = "light"
+        self.assertEqual(preferences.initial_theme_mode(), "light")
+        os.environ["TIERLITE_THEME"] = "dark"
+        self.assertEqual(preferences.initial_theme_mode(), "dark")
+
+    def test_legacy_settings_are_migrated_and_new_file_wins(self) -> None:
+        legacy = self.base / "zerotier-gui"
+        legacy.mkdir()
+        (legacy / "settings.ini").write_text(
+            "[ui]\ntheme = dark\n", encoding="utf-8"
+        )
+        self.assertEqual(preferences.load_theme_mode(), "dark")
+        migrated = self.base / "tierlite" / "settings.ini"
+        self.assertTrue(migrated.is_file())
+        self.assertEqual(
+            migrated.read_text(encoding="utf-8"), "[ui]\ntheme = dark\n"
+        )
+        self.assertEqual(migrated.stat().st_mode & 0o777, 0o600)
+        self.assertTrue((legacy / "settings.ini").is_file())
+
+        preferences.save_theme_mode("light")
+        self.assertEqual(preferences.load_theme_mode(), "light")
 
     def test_save_ignores_invalid_mode(self) -> None:
         preferences.save_theme_mode("dark")
@@ -99,7 +124,7 @@ class DetectionTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         os.environ["XDG_CONFIG_HOME"] = self._tmp.name
         os.environ["HOME"] = self._tmp.name
-        for key in ("ZEROTIER_GUI_THEME", "GTK_THEME"):
+        for key in ("TIERLITE_THEME", "ZEROTIER_GUI_THEME", "GTK_THEME"):
             os.environ.pop(key, None)
 
     def _restore_env(self) -> None:
@@ -189,10 +214,10 @@ class DetectionTests(unittest.TestCase):
         preferences.save_theme_mode("dark")
         with patch.object(theme, "detect_system_dark", return_value=False):
             self.assertTrue(theme.detect_dark())
-        os.environ["ZEROTIER_GUI_THEME"] = "claro"
+        os.environ["TIERLITE_THEME"] = "claro"
         with patch.object(theme, "detect_system_dark", return_value=True):
             self.assertFalse(theme.detect_dark())
-        os.environ["ZEROTIER_GUI_THEME"] = "escuro"
+        os.environ["TIERLITE_THEME"] = "escuro"
         self.assertTrue(theme.detect_dark())
 
     def test_gsettings_env_drops_pyinstaller_library_path(self) -> None:
@@ -247,7 +272,7 @@ class DetectionTests(unittest.TestCase):
 
     def test_apply_app_theme_with_explicit_mode(self) -> None:
         app = QApplication.instance() or QApplication(["theme-test"])
-        os.environ["ZEROTIER_GUI_THEME"] = "light"
+        os.environ["TIERLITE_THEME"] = "light"
         colors = theme.apply_app_theme(app, "dark")
         self.assertIs(colors, theme.DARK)
         self.assertIn(theme.DARK.window, app.styleSheet())

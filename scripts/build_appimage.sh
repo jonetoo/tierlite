@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Gera o AppImage do ZeroTier GUI.
+# Gera o AppImage do TierLite.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$ROOT"
 
-APP_NAME="zerotier-gui"
+APP_NAME="tierlite"
 ARCH="${ARCH:-x86_64}"
 VENV="${VENV:-$ROOT/.venv}"
 BUILD_DIR="$ROOT/build"
@@ -15,7 +15,7 @@ TOOLS_DIR="$BUILD_DIR/tools"
 APPDIR="$BUILD_DIR/AppDir"
 DIST_DIR="$ROOT/dist"
 OUTPUT="$DIST_DIR/$APP_NAME-$ARCH.AppImage"
-RESOURCES_DIR="$ROOT/src/zerotier_gui/resources"
+RESOURCES_DIR="$ROOT/src/tierlite/resources"
 ICON_SVG="$RESOURCES_DIR/icon.svg"
 ICON_PNG="$RESOURCES_DIR/icon.png"
 
@@ -56,7 +56,7 @@ PYINSTALLER_CONFIG_DIR="$BUILD_DIR/pyinstaller-cache" \
     "$VENV/bin/python" -m PyInstaller \
     --noconfirm --clean --log-level WARN \
     --workpath "$PYI_WORK" --distpath "$PYI_DIST" \
-    "$ROOT/packaging/zerotier_gui.spec"
+    "$ROOT/packaging/tierlite.spec"
 [ -x "$PYI_DIST/$APP_NAME/$APP_NAME" ] || die "o PyInstaller não gerou $PYI_DIST/$APP_NAME/$APP_NAME"
 
 # 3. AppDir
@@ -103,7 +103,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" "$APPIMAGETOOL" --no-appstream "$APPDIR"
 chmod +x "$OUTPUT"
 
 # 5. Verificação básica
-EXPECTED_VERSION="$(PYTHONPATH="$ROOT/src" "$VENV/bin/python" -c 'import zerotier_gui; print(zerotier_gui.__version__)')"
+EXPECTED_VERSION="$(PYTHONPATH="$ROOT/src" "$VENV/bin/python" -c 'import tierlite; print(tierlite.__version__)')"
 ACTUAL_VERSION="$(APPIMAGE_EXTRACT_AND_RUN=1 "$OUTPUT" --version 2>/dev/null | tr -d '[:space:]')" \
     || die "o AppImage gerado não pôde ser executado"
 [ "$ACTUAL_VERSION" = "$EXPECTED_VERSION" ] \

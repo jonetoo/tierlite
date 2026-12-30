@@ -119,9 +119,9 @@ def system_language(env: Mapping[str, str] | None = None) -> str:
 
 
 def initial_language_mode() -> str:
-    """Modo inicial: ``ZEROTIER_GUI_LANG`` > preferência salva > sistema."""
+    """Modo inicial: ``TIERLITE_LANG`` (ou o nome legado) > salvo > sistema."""
 
-    override = parse_language_mode(os.environ.get("ZEROTIER_GUI_LANG"))
+    override = parse_language_mode(preferences.env_language_value())
     if override is not None:
         return override
     return preferences.load_language_mode()

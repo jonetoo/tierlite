@@ -14,9 +14,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from zerotier_gui.core import servers  # noqa: E402
-from zerotier_gui.core.servers import SavedServer  # noqa: E402
-from zerotier_gui.core.zerotier import InvalidNetworkId  # noqa: E402
+from tierlite.core import servers  # noqa: E402
+from tierlite.core.servers import SavedServer  # noqa: E402
+from tierlite.core.zerotier import InvalidNetworkId  # noqa: E402
 
 ID_A = "8056c2e21c000001"
 ID_B = "8056c2e21c000002"
@@ -31,7 +31,7 @@ class ServersStorageTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
         os.environ["XDG_CONFIG_HOME"] = str(self.base)
-        self.path = self.base / "zerotier-gui" / "servers.json"
+        self.path = self.base / "tierlite" / "servers.json"
 
     def _restore_env(self) -> None:
         os.environ.clear()
@@ -188,6 +188,32 @@ class ServersStorageTests(unittest.TestCase):
         remaining = servers.forget_server(items, ID_B.upper())
         self.assertEqual([server.id for server in remaining], [ID_C, ID_A])
         self.assertEqual(servers.forget_server(remaining, "inexistente"), remaining)
+
+    def test_legacy_servers_file_is_migrated_privately(self) -> None:
+        legacy = self.base / "zerotier-gui"
+        legacy.mkdir()
+        legacy_file = legacy / "servers.json"
+        legacy_file.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "servers": [
+                        {
+                            "id": ID_A,
+                            "name": "Rede antiga",
+                            "last_used": "2026-12-29T12:00:00.000000Z",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        loaded = servers.load_servers()
+        self.assertEqual([server.id for server in loaded], [ID_A])
+        self.assertEqual(loaded[0].name, "Rede antiga")
+        self.assertTrue(self.path.is_file())
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        self.assertTrue(legacy_file.is_file())
 
 
 if __name__ == "__main__":

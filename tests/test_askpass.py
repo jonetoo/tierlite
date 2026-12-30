@@ -14,10 +14,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-os.environ["ZEROTIER_GUI_LANG"] = "pt_BR"
+os.environ["TIERLITE_LANG"] = "pt_BR"
 
-from zerotier_gui.core.askpass import AskpassHelper  # noqa: E402
-from zerotier_gui.core.askpass_client import (  # noqa: E402
+from tierlite.core.askpass import AskpassHelper  # noqa: E402
+from tierlite.core.askpass_client import (  # noqa: E402
     request_password_via_socket,
 )
 
@@ -26,7 +26,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PySide6.QtWidgets import QApplication
 
-    from zerotier_gui.core.askpass_server import AskpassServer
+    from tierlite.core.askpass_server import AskpassServer
 
     HAS_QT = True
 except ImportError:  # pragma: no cover - ambiente sem PySide6
@@ -53,7 +53,7 @@ class AskpassHelperTests(unittest.TestCase):
 
             self.assertEqual(env["EXTRA"], "1")
             self.assertTrue(wrapper.is_file())
-            self.assertEqual(wrapper.parent, Path(tmp) / "zerotier-gui")
+            self.assertEqual(wrapper.parent, Path(tmp) / "tierlite")
             self.assertEqual(stat.S_IMODE(wrapper.stat().st_mode), 0o700)
             self.assertEqual(stat.S_IMODE(wrapper.parent.stat().st_mode), 0o700)
 
@@ -61,7 +61,7 @@ class AskpassHelperTests(unittest.TestCase):
             self.assertIn("--askpass", script)
             self.assertIn("export WAYLAND_DISPLAY=wayland-teste", script)
             self.assertNotIn("export DISPLAY=", script)
-            self.assertIn("export ZEROTIER_GUI_ASKPASS_SOCKET=", script)
+            self.assertIn("export TIERLITE_ASKPASS_SOCKET=", script)
             self.assertIn("'\"'\"'", script)  # aspas simples escapadas corretamente
             subprocess.run(["/bin/sh", "-n", str(wrapper)], check=True)
 
@@ -71,7 +71,7 @@ class AskpassHelperTests(unittest.TestCase):
             new_wrapper = helper.ensure()
             self.assertTrue(new_wrapper.exists())
             self.assertIn(
-                "unset ZEROTIER_GUI_ASKPASS_SOCKET", new_wrapper.read_text(encoding="utf-8")
+                "unset TIERLITE_ASKPASS_SOCKET", new_wrapper.read_text(encoding="utf-8")
             )
             helper.cleanup()
             self.assertFalse(new_wrapper.exists())
@@ -83,20 +83,20 @@ class AskpassHelperTests(unittest.TestCase):
             self.addCleanup(helper.cleanup)
             wrapper = Path(helper.environment({})["SUDO_ASKPASS"])
             script = wrapper.read_text(encoding="utf-8")
-            self.assertIn("export ZEROTIER_GUI_LANG=pt_BR", script)
+            self.assertIn("export TIERLITE_LANG=pt_BR", script)
 
             helper.set_language("es")
             new_wrapper = Path(helper.environment({})["SUDO_ASKPASS"])
             self.assertEqual(new_wrapper, wrapper)
             self.assertTrue(new_wrapper.exists())
             self.assertIn(
-                "export ZEROTIER_GUI_LANG=es",
+                "export TIERLITE_LANG=es",
                 new_wrapper.read_text(encoding="utf-8"),
             )
             subprocess.run(["/bin/sh", "-n", str(new_wrapper)], check=True)
 
     def test_stale_files_of_dead_processes_are_removed(self) -> None:
-        from zerotier_gui.core.askpass import cleanup_stale_askpass_files
+        from tierlite.core.askpass import cleanup_stale_askpass_files
 
         dead_proc = subprocess.Popen([sys.executable, "-c", "pass"])
         dead_proc.wait()
@@ -129,7 +129,7 @@ class AskpassHelperTests(unittest.TestCase):
 class AskpassServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.app = QApplication.instance() or QApplication(["zerotier-gui-test"])
+        cls.app = QApplication.instance() or QApplication(["tierlite-test"])
 
     def setUp(self) -> None:
         self._old_env = os.environ.copy()
@@ -166,7 +166,7 @@ class AskpassServerTests(unittest.TestCase):
         assert path is not None
         self.assertTrue(Path(path).is_socket())
         self.assertEqual(stat.S_IMODE(Path(path).stat().st_mode), 0o600)
-        self.assertEqual(Path(path).parent, Path(os.environ["XDG_RUNTIME_DIR"]) / "zerotier-gui")
+        self.assertEqual(Path(path).parent, Path(os.environ["XDG_RUNTIME_DIR"]) / "tierlite")
 
         prompts: list[str] = []
 
@@ -206,9 +206,9 @@ class AskpassServerTests(unittest.TestCase):
     def test_closing_window_cancels_pending_request(self) -> None:
         from PySide6.QtCore import QTimer
 
-        from zerotier_gui.core.zerotier import Tools
-        from zerotier_gui.ui.askpass import AskpassDialog
-        from zerotier_gui.ui.main_window import MainWindow
+        from tierlite.core.zerotier import Tools
+        from tierlite.ui.askpass import AskpassDialog
+        from tierlite.ui.main_window import MainWindow
 
         tmp = Path(self._tmp.name)
         bin_dir = tmp / "bin"

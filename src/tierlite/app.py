@@ -10,7 +10,7 @@ def create_application(argv: list[str] | None = None):
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
-    from . import __version__
+    from . import APP_ID, APP_NAME, __version__
     from .paths import resource_path
     from .ui.theme import apply_app_theme
 
@@ -20,13 +20,13 @@ def create_application(argv: list[str] | None = None):
     app = QApplication.instance()
     if app is None:
         app = QApplication(
-            list(argv) if argv is not None else [sys.argv[0] or "zerotier-gui"]
+            list(argv) if argv is not None else [sys.argv[0] or APP_ID]
         )
-    app.setApplicationName("ZeroTier")
-    app.setApplicationDisplayName("ZeroTier")
+    app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(APP_NAME)
     app.setApplicationVersion(__version__)
-    app.setOrganizationName("zerotier-gui")
-    app.setDesktopFileName("zerotier-gui")
+    app.setOrganizationName(APP_ID)
+    app.setDesktopFileName(APP_ID)
     icon_path = resource_path("icon.png")
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
@@ -72,7 +72,9 @@ def main(argv: list[str] | None = None) -> int:
         print(__version__)
         return 0
 
-    app = create_application([sys.argv[0] or "zerotier-gui"])
+    from . import APP_ID
+
+    app = create_application([sys.argv[0] or APP_ID])
     from .ui.main_window import MainWindow
 
     window = MainWindow()

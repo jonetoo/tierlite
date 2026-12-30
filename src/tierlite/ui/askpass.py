@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from .. import APP_ID, APP_NAME
 from ..core import i18n
 from ..core.zerotier import SUDO_PROMPT
 from .theme import apply_app_theme
@@ -107,10 +108,10 @@ class AskpassDialog(QDialog):
 def run_askpass(prompt: str) -> int:
     app = QApplication.instance()
     if app is None:
-        app = QApplication([sys.argv[0] or "zerotier-gui"])
-    app.setApplicationName("ZeroTier")
-    app.setApplicationDisplayName("ZeroTier")
-    app.setDesktopFileName("zerotier-gui")
+        app = QApplication([sys.argv[0] or APP_ID])
+    app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(APP_NAME)
+    app.setDesktopFileName(APP_ID)
     apply_app_theme(app)
 
     dialog = AskpassDialog(prompt)

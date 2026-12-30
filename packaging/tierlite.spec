@@ -1,17 +1,17 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Spec do PyInstaller para gerar o executável onedir do ZeroTier GUI."""
+"""Spec do PyInstaller para gerar o executável onedir do TierLite."""
 
 from pathlib import Path
 
 PROJECT_ROOT = Path(SPECPATH).resolve().parent
 SRC = PROJECT_ROOT / "src"
-RESOURCES = SRC / "zerotier_gui" / "resources"
+RESOURCES = SRC / "tierlite" / "resources"
 
 a = Analysis(
     [str(PROJECT_ROOT / "packaging" / "launcher.py")],
     pathex=[str(SRC)],
     binaries=[],
-    datas=[(str(RESOURCES), "zerotier_gui/resources")],
+    datas=[(str(RESOURCES), "tierlite/resources")],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -28,7 +28,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="zerotier-gui",
+    name="tierlite",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -48,5 +48,5 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name="zerotier-gui",
+    name="tierlite",
 )

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import socket
 
-ASKPASS_SOCKET_ENV = "ZEROTIER_GUI_ASKPASS_SOCKET"
+ASKPASS_SOCKET_ENV = "TIERLITE_ASKPASS_SOCKET"
 
 
 def request_password_via_socket(

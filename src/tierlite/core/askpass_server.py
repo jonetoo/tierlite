@@ -130,7 +130,7 @@ class AskpassServer(QObject):
     def _make_base_dir() -> tuple[Path, bool] | None:
         runtime = os.environ.get("XDG_RUNTIME_DIR")
         if runtime and Path(runtime).is_dir():
-            base = Path(runtime) / "zerotier-gui"
+            base = Path(runtime) / "tierlite"
             try:
                 base.mkdir(mode=0o700, parents=True, exist_ok=True)
                 os.chmod(base, 0o700)
@@ -141,7 +141,7 @@ class AskpassServer(QObject):
                 if len(probe.encode("utf-8")) <= 100:
                     return base, False
         try:
-            fallback = Path(tempfile.mkdtemp(prefix="zerotier-gui-"))
+            fallback = Path(tempfile.mkdtemp(prefix="tierlite-"))
         except OSError:
             return None
         return fallback, True

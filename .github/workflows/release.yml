@@ -45,16 +45,16 @@ jobs:
       - name: Create checksum
         run: |
           cd dist
-          sha256sum zerotier-gui-x86_64.AppImage > zerotier-gui-x86_64.AppImage.sha256
-          cat zerotier-gui-x86_64.AppImage.sha256
+          sha256sum tierlite-x86_64.AppImage > tierlite-x86_64.AppImage.sha256
+          cat tierlite-x86_64.AppImage.sha256
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zerotier-gui-x86_64.AppImage
+          name: tierlite-x86_64.AppImage
           path: |
-            dist/zerotier-gui-x86_64.AppImage
-            dist/zerotier-gui-x86_64.AppImage.sha256
+            dist/tierlite-x86_64.AppImage
+            dist/tierlite-x86_64.AppImage.sha256
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -65,5 +65,5 @@ jobs:
             - Add multilingual support: Portuguese (Brazil), English and Spanish
             - Add saved servers list
           files: |
-            dist/zerotier-gui-x86_64.AppImage
-            dist/zerotier-gui-x86_64.AppImage.sha256
+            dist/tierlite-x86_64.AppImage
+            dist/tierlite-x86_64.AppImage.sha256
