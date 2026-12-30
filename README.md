@@ -1,26 +1,14 @@
 # TierLite
 
-A lightweight graphical interface for managing **ZeroTier One** on Linux.
+A **simple, fast and native graphical interface** for managing ZeroTier One on Linux.
 
 With TierLite you can start the ZeroTier service, join a network by its ID, view all connected networks (name, ID, type, IP addresses and status) and disconnect from networks when you want. Networks joined manually are also saved locally as **servers**, so you can reconnect with one click or remove them from the list at any time. The interface is available in **Portuguese (Brazil), English and Spanish**, with automatic detection and a language menu in the header. It also includes automatic light/dark theme support.
 
 [![Release](https://img.shields.io/github/v/release/jonetoo/zerotier-gui)](https://github.com/jonetoo/zerotier-gui/releases/latest)
 
-## Images
-
-<details>
-<summary><strong>Light theme</strong></summary>
-
-![light theme](image/light.png)
-
-</details>
-
-<details>
-<summary><strong>Dark theme</strong></summary>
-
 ![dark theme](image/dark.png)
 
-</details>
+![light theme](image/light.png)
 
 ## Requirements
 
