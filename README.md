@@ -26,13 +26,13 @@ To run the application you need:
 
 Download the latest release from the releases page:
 
-**[Download TierLite](https://github.com/jonetoo/zerotier-gui/releases/latest)**
+**[Download TierLite](https://github.com/jonetoo/tierlite/releases/latest)**
 
 On the release page, download `tierlite-x86_64.AppImage`. A `.sha256` file is also published so you can verify the download:
 
 ```bash
-curl -LO https://github.com/jonetoo/zerotier-gui/releases/latest/download/tierlite-x86_64.AppImage
-curl -LO https://github.com/jonetoo/zerotier-gui/releases/latest/download/tierlite-x86_64.AppImage.sha256
+curl -LO https://github.com/jonetoo/tierlite/releases/latest/download/tierlite-x86_64.AppImage
+curl -LO https://github.com/jonetoo/tierlite/releases/latest/download/tierlite-x86_64.AppImage.sha256
 sha256sum -c tierlite-x86_64.AppImage.sha256
 ```
 
@@ -171,4 +171,3 @@ If you find this project useful, consider supporting its development.
 
 - **Give it a star**; this helps other Linux users find it.
 - **Bitcoin**: bc1qkwcjtehpxcemyxctvqw39s3nt9eww20pkersqp
-- **Pix**: f998f89a-435d-4b40-a4b8-a90acd36a0b3
